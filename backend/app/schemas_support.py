@@ -107,7 +107,9 @@ class ConversationRead(BaseModel):
     intent: str | None
     sentiment: str | None
     resolution_status: str | None
+    escalation_required: bool
     escalation_reason: str | None
+    action_items: list[str]
     first_response_latency_ms: int | None
     estimated_cost_usd: float
 

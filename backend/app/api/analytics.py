@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
@@ -8,7 +8,13 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.dependencies import AuthContext, DbSession, require_roles
 from app.models import Conversation, ToolExecution, UsageLog
-from app.schemas_analytics import AnalyticsOverview, DailyActivity, UsageSummary
+from app.schemas_analytics import (
+    AnalyticsOverview,
+    DailyActivity,
+    ModelUsage,
+    TopIntent,
+    UsageSummary,
+)
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 usage_router = APIRouter(prefix="/usage", tags=["usage"])
@@ -51,6 +57,7 @@ def get_analytics_overview(
         for index in range(days)
     ]
     ended = [item for item in conversations if item.ended_at is not None]
+    analyzed = [item for item in ended if item.resolution_status is not None]
     latencies = [
         item.first_response_latency_ms
         for item in ended
@@ -74,6 +81,12 @@ def get_analytics_overview(
         )
     )
     settings = get_settings()
+    intent_counts = Counter(
+        item.intent for item in conversations if item.intent
+    )
+    model_seconds: dict[str, int] = defaultdict(int)
+    for row in month_usage:
+        model_seconds[row.model] += row.voice_seconds
 
     return AnalyticsOverview(
         period_days=days,
@@ -82,6 +95,17 @@ def get_analytics_overview(
         completed_conversations=sum(item.status == "completed" for item in conversations),
         escalated_conversations=sum(item.status == "escalated" for item in conversations),
         failed_conversations=sum(item.status == "failed" for item in conversations),
+        analyzed_conversations=len(analyzed),
+        ai_resolution_rate_percent=(
+            round(
+                sum(item.resolution_status == "resolved" for item in analyzed)
+                / len(analyzed)
+                * 100,
+                1,
+            )
+            if analyzed
+            else None
+        ),
         average_duration_seconds=(
             round(sum(item.duration_seconds for item in ended) / len(ended)) if ended else 0
         ),
@@ -94,6 +118,14 @@ def get_analytics_overview(
         monthly_voice_seconds=sum(item.voice_seconds for item in month_usage),
         monthly_voice_limit_seconds=settings.voice_minutes_monthly_limit * 60,
         daily_activity=activity,
+        top_intents=[
+            TopIntent(intent=intent, conversations=count)
+            for intent, count in intent_counts.most_common(5)
+        ],
+        model_usage=[
+            ModelUsage(model=model, voice_seconds=seconds)
+            for model, seconds in sorted(model_seconds.items())
+        ],
     )
 
 

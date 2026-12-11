@@ -103,3 +103,18 @@ def build_realtime_tools(permitted_tools: list[str]) -> list[dict[str, Any]]:
             }
         )
     return tools
+
+
+def build_chat_tools(permitted_tools: list[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": TOOL_DESCRIPTIONS[name],
+                "parameters": TOOL_PARAMETERS[name],
+            },
+        }
+        for name in permitted_tools
+        if name in TOOL_PARAMETERS
+    ]

@@ -6,25 +6,10 @@ from openai import OpenAI, OpenAIError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai.tools import TOOL_DESCRIPTIONS, TOOL_PARAMETERS
+from app.ai.tools import build_chat_tools
 from app.core.config import get_settings
 from app.models import AgentVersion, Conversation, ConversationMessage
 from app.services.tool_execution import execute_tool
-
-
-def _function_tools(permitted_tools: list[str]) -> list[dict]:
-    return [
-        {
-            "type": "function",
-            "function": {
-                "name": name,
-                "description": TOOL_DESCRIPTIONS[name],
-                "parameters": TOOL_PARAMETERS[name],
-            },
-        }
-        for name in permitted_tools
-        if name in TOOL_PARAMETERS
-    ]
 
 
 def _save_message(
@@ -118,7 +103,7 @@ def run_delegation(
     messages: list[dict] = [{"role": "system", "content": system_prompt}]
     messages.extend({"role": message.role, "content": message.content} for message in history)
     permitted_tools = version.configuration.get("permitted_tools", [])
-    tools = _function_tools(permitted_tools)
+    tools = build_chat_tools(permitted_tools)
     client = OpenAI(api_key=settings.openai_api_key, max_retries=0)
 
     for _ in range(3):

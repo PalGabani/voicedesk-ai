@@ -10,6 +10,16 @@ class DailyActivity(BaseModel):
     escalated: int
 
 
+class TopIntent(BaseModel):
+    intent: str
+    conversations: int
+
+
+class ModelUsage(BaseModel):
+    model: str
+    voice_seconds: int
+
+
 class AnalyticsOverview(BaseModel):
     period_days: int
     total_conversations: int
@@ -17,6 +27,8 @@ class AnalyticsOverview(BaseModel):
     completed_conversations: int
     escalated_conversations: int
     failed_conversations: int
+    analyzed_conversations: int
+    ai_resolution_rate_percent: float | None
     average_duration_seconds: int
     average_first_response_latency_ms: int | None
     estimated_cost_usd: float
@@ -25,6 +37,8 @@ class AnalyticsOverview(BaseModel):
     monthly_voice_seconds: int
     monthly_voice_limit_seconds: int
     daily_activity: list[DailyActivity]
+    top_intents: list[TopIntent]
+    model_usage: list[ModelUsage]
 
 
 class UsageSummary(BaseModel):

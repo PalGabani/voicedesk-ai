@@ -13,14 +13,15 @@ Prerequisites: Node.js 24+, Python 3.11+, Docker Desktop with Compose.
    `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` to the same web client ID.
 2. Start the data services with `docker compose up -d db redis`.
 3. In `backend`, create and activate a virtual environment, then install
-   `requirements.txt`. Run `fastapi dev app/main.py` from that directory.
+   `requirements.txt`. Run `alembic upgrade head`, then `fastapi dev app/main.py`
+   from that directory.
 4. In `frontend`, run `npm install` once, then `npm run dev`.
 5. Open `http://localhost:3000`; the API is at `http://localhost:8000` and its
    OpenAPI docs are at `http://localhost:8000/docs`.
 
 To run the entire stack in containers, run `docker compose up --build` after creating
-`.env`. The API creates local development tables automatically. Production deployments
-should apply Alembic migrations and provide managed PostgreSQL/pgvector, Redis, TLS,
+`.env`. The API applies Alembic migrations before starting. Production deployments
+should provide managed PostgreSQL/pgvector, Redis, TLS,
 secret management, storage, and monitoring.
 
 ## Project layout
@@ -37,3 +38,8 @@ Workspace invitations create single-use links that administrators share through 
 approved channel; email delivery is not configured. Analytics use persisted workspace
 records, and provider cost is an estimate controlled by
 `ESTIMATED_VOICE_COST_PER_MINUTE_USD`, not a billing statement.
+
+Conversation summaries and evaluation runs use the configured OpenAI chat model and
+require `OPENAI_API_KEY`. Evaluation checks answer phrases and tool selection without
+executing business tools. Generated summaries analyze transcript content and are stored
+with the conversation.

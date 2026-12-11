@@ -1,5 +1,7 @@
 import hashlib
+import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -9,6 +11,7 @@ from app.main import app
 from app.models import (
     Conversation,
     Customer,
+    EvaluationRun,
     Ticket,
     ToolExecution,
     UsageLog,
@@ -251,6 +254,7 @@ def test_analytics_and_usage_are_scoped_to_the_current_organization() -> None:
             conversation.status = "completed"
             conversation.duration_seconds = 240
             conversation.first_response_latency_ms = 900
+            conversation.resolution_status = "resolved"
             conversation.estimated_cost_usd = 0.32
             db.add(
                 UsageLog(
@@ -286,6 +290,7 @@ def test_analytics_and_usage_are_scoped_to_the_current_organization() -> None:
     assert overview.json()["total_conversations"] == 1
     assert overview.json()["completed_conversations"] == 1
     assert overview.json()["average_duration_seconds"] == 240
+    assert overview.json()["ai_resolution_rate_percent"] == 100
     assert overview.json()["successful_tool_executions"] == 1
     assert usage.json()["voice_seconds"] == 240
     assert usage.json()["estimated_cost_usd"] == 0.32
@@ -349,3 +354,137 @@ def test_ticket_workflow_enforces_tenant_scope_and_valid_transitions() -> None:
     assert assigned.status_code == 200
     assert assigned.json()["status"] == "in_progress"
     assert invalid_transition.status_code == 409
+
+
+def test_evaluation_records_expected_tools_without_executing_them(monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+    get_settings.cache_clear()
+
+    class FakeOpenAI:
+        def __init__(self, **_kwargs) -> None:
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(create=self.create_completion)
+            )
+
+        @staticmethod
+        def create_completion(**_kwargs):
+            message = SimpleNamespace(
+                content="The return period is thirty days.",
+                tool_calls=[
+                    SimpleNamespace(
+                        function=SimpleNamespace(name="search_knowledge_base")
+                    )
+                ],
+            )
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setattr("app.api.evaluations.OpenAI", FakeOpenAI)
+    try:
+        with TestClient(app) as client:
+            token = _register(client, "evaluation@example.com", "Evaluation Workspace")
+            headers = {"Authorization": f"Bearer {token}"}
+            agent_id = _create_published_agent(client, token, ["search_knowledge_base"])
+            case = client.post(
+                "/api/v1/evaluations/cases",
+                headers=headers,
+                json={
+                    "agent_id": agent_id,
+                    "name": "Return policy",
+                    "prompt": "Can I return an unused item?",
+                    "expected_answer_contains": ["thirty days"],
+                    "expected_tool_names": ["search_knowledge_base"],
+                    "forbidden_tool_names": ["create_support_ticket"],
+                },
+            )
+            run = client.post(
+                "/api/v1/evaluations/run",
+                headers=headers,
+                json={"case_id": case.json()["id"]},
+            )
+    finally:
+        get_settings.cache_clear()
+
+    assert case.status_code == 201
+    assert run.status_code == 201
+    assert run.json()["passed"] is True
+    assert run.json()["actual_tool_names"] == ["search_knowledge_base"]
+    with TestSession() as db:
+        assert db.scalar(select(func.count()).select_from(EvaluationRun)) == 1
+        assert db.scalar(select(func.count()).select_from(ToolExecution)) == 0
+
+
+def test_ended_conversation_can_be_summarized_and_saved(monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+    get_settings.cache_clear()
+
+    class FakeOpenAI:
+        def __init__(self, **_kwargs) -> None:
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(create=self.create_completion)
+            )
+
+        @staticmethod
+        def create_completion(**_kwargs):
+            summary = {
+                "summary": "The customer asked about a delayed order.",
+                "intent": "order_status",
+                "sentiment": "negative",
+                "resolution_status": "partially_resolved",
+                "escalation_required": True,
+                "escalation_reason": "Customer requested follow-up.",
+                "action_items": ["Check the shipment status"],
+            }
+            message = SimpleNamespace(content=json.dumps(summary))
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setattr("app.api.intelligence.OpenAI", FakeOpenAI)
+    try:
+        with TestClient(app) as client:
+            token = _register(client, "summary@example.com", "Summary Workspace")
+            agent_id = _create_published_agent(client, token, [])
+            monkeypatch.setattr(
+                "app.api.voice.create_live_session",
+                lambda _configuration, _sdp: ("summary-provider-session", "answer-sdp"),
+            )
+            session = client.post(
+                "/api/v1/voice/sessions",
+                json={"agent_id": agent_id, "consent_given": True},
+            ).json()
+            headers = {"X-Voice-Session-Token": session["session_token"]}
+            connected = client.post(
+                f"/api/v1/voice/sessions/{session['conversation_id']}/connect",
+                headers=headers,
+                json={"sdp": "v=0\r\n" * 30},
+            )
+            assert connected.status_code == 200
+            client.post(
+                f"/api/v1/voice/sessions/{session['conversation_id']}/messages",
+                headers=headers,
+                json={"role": "user", "content": "My order is delayed"},
+            )
+            client.post(
+                f"/api/v1/voice/sessions/{session['conversation_id']}/end",
+                headers=headers,
+                json={"outcome": "completed"},
+            )
+            auth_headers = {"Authorization": f"Bearer {token}"}
+            response = client.post(
+                f"/api/v1/conversations/{session['conversation_id']}/summarize",
+                headers=auth_headers,
+            )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json()["intent"] == "order_status"
+    with TestSession() as db:
+        conversation = db.get(Conversation, session["conversation_id"])
+        assert conversation is not None
+        assert conversation.summary == "The customer asked about a delayed order."
+        assert conversation.sentiment == "negative"
+        assert conversation.escalation_required is True
+        assert conversation.action_items == ["Check the shipment status"]

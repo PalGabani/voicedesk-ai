@@ -233,7 +233,9 @@ class Conversation(Base):
     intent: Mapped[str | None] = mapped_column(String(120), nullable=True)
     sentiment: Mapped[str | None] = mapped_column(String(40), nullable=True)
     resolution_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    escalation_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     escalation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    action_items: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     first_response_latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
 
@@ -357,4 +359,39 @@ class UsageLog(Base):
     model: Mapped[str] = mapped_column(String(80), nullable=False)
     voice_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class EvaluationCase(Base):
+    __tablename__ = "evaluation_cases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_answer_contains: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    expected_tool_names: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    forbidden_tool_names: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class EvaluationRun(Base):
+    __tablename__ = "evaluation_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    case_id: Mapped[str] = mapped_column(
+        ForeignKey("evaluation_cases.id", ondelete="CASCADE"), index=True
+    )
+    agent_version_id: Mapped[str] = mapped_column(ForeignKey("agent_versions.id"), nullable=False)
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    actual_answer: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    actual_tool_names: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    failures: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

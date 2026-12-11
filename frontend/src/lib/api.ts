@@ -110,7 +110,9 @@ export type Conversation = {
   intent: string | null;
   sentiment: string | null;
   resolution_status: string | null;
+  escalation_required: boolean;
   escalation_reason: string | null;
+  action_items: string[];
   first_response_latency_ms: number | null;
   estimated_cost_usd: number;
 };
@@ -152,6 +154,8 @@ export type AnalyticsOverview = {
   completed_conversations: number;
   escalated_conversations: number;
   failed_conversations: number;
+  analyzed_conversations: number;
+  ai_resolution_rate_percent: number | null;
   average_duration_seconds: number;
   average_first_response_latency_ms: number | null;
   estimated_cost_usd: number;
@@ -160,6 +164,8 @@ export type AnalyticsOverview = {
   monthly_voice_seconds: number;
   monthly_voice_limit_seconds: number;
   daily_activity: DailyActivity[];
+  top_intents: { intent: string; conversations: number }[];
+  model_usage: { model: string; voice_seconds: number }[];
 };
 
 export type UsageSummary = {
@@ -187,4 +193,27 @@ export type OrganizationInvitation = {
 
 export type InvitationCreated = OrganizationInvitation & {
   invitation_url: string;
+};
+
+export type EvaluationCase = {
+  id: string;
+  agent_id: string;
+  name: string;
+  prompt: string;
+  expected_answer_contains: string[];
+  expected_tool_names: string[];
+  forbidden_tool_names: string[];
+  created_at: string;
+};
+
+export type EvaluationRun = {
+  id: string;
+  case_id: string;
+  agent_version_id: string;
+  passed: boolean;
+  actual_answer: string;
+  actual_tool_names: string[];
+  failures: string[];
+  duration_ms: number;
+  created_at: string;
 };
