@@ -12,12 +12,14 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60
     frontend_origin: str = "http://localhost:3000"
     openai_api_key: str | None = None
-    openai_realtime_model: str = "gpt-realtime"
+    openai_live_model: str = "gpt-live-1.1"
     openai_embedding_model: str = "text-embedding-3-small"
     openai_chat_model: str = "gpt-4.1-mini"
     upload_dir: str = "./uploads"
     max_upload_bytes: int = 15 * 1024 * 1024
     voice_minutes_monthly_limit: int = 100
+    max_concurrent_voice_sessions: int = 20
+    estimated_voice_cost_per_minute_usd: float = 0.08
 
 
 @lru_cache

@@ -1,10 +1,12 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.dependencies import DbSession
-from app.models import Organization, OrganizationMember, User
+from app.models import Customer, Order, Organization, OrganizationMember, User
 from app.schemas import LoginRequest, OrganizationRead, RegisterRequest, TokenResponse, UserRead
 from app.security import create_access_token, hash_password, slugify, verify_password
 
@@ -57,6 +59,25 @@ def register(payload: RegisterRequest, db: DbSession) -> TokenResponse:
                 user_id=user.id,
                 organization_id=organization.id,
                 role="organization_admin",
+            )
+        )
+        demo_customer = Customer(
+            organization_id=organization.id,
+            name="Jordan Davis",
+            email="demo@example.com",
+            phone="+1-555-0104",
+            tags=["demo"],
+        )
+        db.add(demo_customer)
+        db.flush()
+        db.add(
+            Order(
+                organization_id=organization.id,
+                customer_id=demo_customer.id,
+                order_number="DEMO-1042",
+                status="in_transit",
+                estimated_delivery=datetime.now(timezone.utc) + timedelta(days=2),
+                items=[{"name": "Everyday headphones", "quantity": 1}],
             )
         )
         db.commit()

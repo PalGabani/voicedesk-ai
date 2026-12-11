@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import agents, auth, health, knowledge
+from app.api import agents, auth, health, knowledge, support, voice
 from app.core.config import get_settings
 from app.database import Base, engine
 from app import models  # noqa: F401
@@ -32,9 +32,11 @@ app.add_middleware(
     allow_origins=[settings.frontend_origin],
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Voice-Session-Token"],
 )
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(agents.router, prefix="/api/v1")
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")
+app.include_router(support.router, prefix="/api/v1")
+app.include_router(voice.router, prefix="/api/v1")

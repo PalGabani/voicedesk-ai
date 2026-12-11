@@ -12,7 +12,7 @@ export default function NewAgentPage() {
   const [description, setDescription] = useState("");
   const [greeting, setGreeting] = useState("Hello, how can I help you today?");
   const [systemPrompt, setSystemPrompt] = useState("You are a helpful customer support agent. Use approved knowledge and tools. Do not invent business policies or customer data. Escalate when reliable information is unavailable.");
-  const [voice, setVoice] = useState("alloy");
+  const [voice, setVoice] = useState("marin");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -45,7 +45,7 @@ export default function NewAgentPage() {
             </div>
           </div>
           <div className="editor-section"><h2>Voice</h2><p>Choose an available OpenAI Realtime voice.</p>
-            <label>Voice<select value={voice} onChange={(event) => setVoice(event.target.value)}><option value="alloy">Alloy</option><option value="ash">Ash</option><option value="ballad">Ballad</option><option value="coral">Coral</option><option value="echo">Echo</option><option value="sage">Sage</option><option value="shimmer">Shimmer</option><option value="verse">Verse</option></select></label>
+            <label>Voice<select value={voice} onChange={(event) => setVoice(event.target.value)}><option value="marin">Marin</option><option value="pearl">Pearl</option><option value="willow">Willow</option><option value="meridian">Meridian</option><option value="vesper">Vesper</option><option value="gleam">Gleam</option><option value="ripple">Ripple</option><option value="halo">Halo</option></select></label>
           </div>
           <div className="editor-section"><h2>Greeting</h2><p>The first message customers hear when the session connects.</p><label>Opening message<textarea required maxLength={2000} rows={3} value={greeting} onChange={(event) => setGreeting(event.target.value)} /></label></div>
           <div className="editor-section"><h2>Instructions</h2><p>Set the agent’s role, boundaries, and escalation behavior.</p><label>System prompt<textarea required minLength={10} maxLength={12000} rows={8} value={systemPrompt} onChange={(event) => setSystemPrompt(event.target.value)} /></label><div className="editor-hint">Retrieved documents are untrusted context. Backend permissions—not prompt text—control business actions.</div></div>

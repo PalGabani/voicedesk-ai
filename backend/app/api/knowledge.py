@@ -1,5 +1,4 @@
 from pathlib import Path
-import re
 import uuid
 from typing import Annotated
 
@@ -28,6 +27,7 @@ from app.services.documents import (
     extract_file_text,
     fetch_website_text,
 )
+from app.services.retrieval import search_tenant_knowledge
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 EditorAuth = Annotated[
@@ -258,72 +258,10 @@ def search_knowledge(
     auth: CurrentAuth,
     db: DbSession,
 ) -> list[KnowledgeSearchResult]:
-    statement = (
-        select(DocumentChunk, Document)
-        .join(Document, Document.id == DocumentChunk.document_id)
-        .where(
-            DocumentChunk.organization_id == auth.organization_id,
-            Document.organization_id == auth.organization_id,
-            Document.status == "ready",
-        )
+    return search_tenant_knowledge(
+        db,
+        auth.organization_id,
+        payload.query,
+        payload.knowledge_base_id,
+        payload.top_k,
     )
-    if payload.knowledge_base_id:
-        _get_knowledge_base(db, payload.knowledge_base_id, auth.organization_id)
-        statement = statement.where(Document.knowledge_base_id == payload.knowledge_base_id)
-
-    rows = db.execute(statement).all()
-    if not rows:
-        return []
-    settings = get_settings()
-    query_vector: list[float] | None = None
-    if settings.openai_api_key:
-        try:
-            query_vector = embed_texts([payload.query])[0]
-        except OpenAIError as exc:
-            raise HTTPException(status_code=502, detail="Embedding provider could not process the query") from exc
-
-    if query_vector is not None and db.get_bind().dialect.name == "postgresql":
-        distance = DocumentChunk.embedding.op("<=>")(query_vector)
-        vector_rows = db.execute(
-            statement.add_columns(distance.label("distance"))
-            .where(DocumentChunk.embedding.is_not(None))
-            .order_by(distance)
-            .limit(payload.top_k)
-        ).all()
-        results = [
-            KnowledgeSearchResult(
-                document_id=document.id,
-                document_name=document.file_name,
-                content=chunk.content,
-                score=max(0.0, 1.0 - float(distance_value)),
-                source_url=document.source_url,
-            )
-            for chunk, document, distance_value in vector_rows
-        ]
-        return [result for result in results if result.score >= 0.15]
-
-    query_terms = set(re.findall(r"\w+", payload.query.lower()))
-    scored: list[tuple[float, DocumentChunk, Document]] = []
-    for chunk, document in rows:
-        if query_vector is not None and chunk.embedding:
-            dot = sum(left * right for left, right in zip(query_vector, chunk.embedding, strict=True))
-            norm_left = sum(value * value for value in query_vector) ** 0.5
-            norm_right = sum(value * value for value in chunk.embedding) ** 0.5
-            score = dot / (norm_left * norm_right) if norm_left and norm_right else 0.0
-        else:
-            terms = set(re.findall(r"\w+", chunk.content.lower()))
-            score = len(query_terms & terms) / max(len(query_terms), 1)
-        scored.append((score, chunk, document))
-
-    scored.sort(key=lambda result: result[0], reverse=True)
-    return [
-        KnowledgeSearchResult(
-            document_id=document.id,
-            document_name=document.file_name,
-            content=chunk.content,
-            score=score,
-            source_url=document.source_url,
-        )
-        for score, chunk, document in scored[: payload.top_k]
-        if score >= 0.05
-    ]

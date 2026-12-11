@@ -116,7 +116,7 @@ function AgentDetailContent() {
 
   return (
     <WorkspaceFrame title="AI Agents">
-      <div className="page-heading-row"><div><div className="eyebrow">AGENT CONFIGURATION</div><h1>{agent?.name ?? "Agent details"}</h1><p>Review and edit the draft. Published versions remain immutable snapshots.</p></div><Link href="/agents" className="button button-secondary">← All agents</Link></div>
+      <div className="page-heading-row"><div><div className="eyebrow">AGENT CONFIGURATION</div><h1>{agent?.name ?? "Agent details"}</h1><p>Review and edit the draft. Published versions remain immutable snapshots.</p></div><div className="page-heading-actions">{agent?.status === "published" && <Link href={`/agents/${agentId}/playground`} className="button button-primary">Open voice playground <span>→</span></Link>}<Link href="/agents" className="button button-secondary">← All agents</Link></div></div>
       {error && <div className="page-alert" role="alert">{error}</div>}
       {agent && <div className="agent-detail-grid">
         <form className="editor-card" onSubmit={save}>
