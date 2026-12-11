@@ -1,11 +1,18 @@
 import hashlib
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.database import Base
 from app.main import app
-from app.models import Conversation, Customer, Ticket, ToolExecution, UsageLog
+from app.models import (
+    Conversation,
+    Customer,
+    Ticket,
+    ToolExecution,
+    UsageLog,
+)
 from app.services.tool_execution import confirm_pending_tool, execute_tool
 from test_auth import TestSession, test_engine
 
@@ -219,3 +226,126 @@ def test_identity_gates_order_data_and_ticket_creation_requires_confirmation() -
         assert result["ticket_id"].startswith("TKT-")
         assert db.scalar(select(func.count()).select_from(Ticket)) == 1
         assert db.scalar(select(func.count()).select_from(ToolExecution)) == 4
+
+
+def test_analytics_and_usage_are_scoped_to_the_current_organization() -> None:
+    with TestClient(app) as client:
+        first_token = _register(client, "metrics@example.com", "Metrics Workspace")
+        first_agent = _create_published_agent(client, first_token, [])
+        first_session = client.post(
+            "/api/v1/voice/sessions",
+            json={"agent_id": first_agent, "consent_given": True},
+        ).json()
+        second_token = _register(client, "other-metrics@example.com", "Other Metrics")
+        second_agent = _create_published_agent(client, second_token, [])
+        second_session = client.post(
+            "/api/v1/voice/sessions",
+            json={"agent_id": second_agent, "consent_given": True},
+        ).json()
+
+        with TestSession() as db:
+            conversation = db.get(Conversation, first_session["conversation_id"])
+            assert conversation is not None
+            conversation.started_at = datetime.now(timezone.utc) - timedelta(minutes=6)
+            conversation.ended_at = datetime.now(timezone.utc) - timedelta(minutes=2)
+            conversation.status = "completed"
+            conversation.duration_seconds = 240
+            conversation.first_response_latency_ms = 900
+            conversation.estimated_cost_usd = 0.32
+            db.add(
+                UsageLog(
+                    organization_id=conversation.organization_id,
+                    conversation_id=conversation.id,
+                    model="gpt-live-1.1",
+                    voice_seconds=240,
+                    estimated_cost_usd=0.32,
+                )
+            )
+            db.add(
+                ToolExecution(
+                    organization_id=conversation.organization_id,
+                    conversation_id=conversation.id,
+                    tool_name="search_knowledge_base",
+                    idempotency_key="metrics-tool",
+                    status="succeeded",
+                    arguments={},
+                    result={"success": True},
+                )
+            )
+            db.commit()
+
+        headers = {"Authorization": f"Bearer {first_token}"}
+        overview = client.get("/api/v1/analytics/overview?days=7", headers=headers)
+        usage = client.get("/api/v1/usage", headers=headers)
+        other_overview = client.get(
+            "/api/v1/analytics/overview",
+            headers={"Authorization": f"Bearer {second_token}"},
+        )
+
+    assert overview.status_code == usage.status_code == other_overview.status_code == 200
+    assert overview.json()["total_conversations"] == 1
+    assert overview.json()["completed_conversations"] == 1
+    assert overview.json()["average_duration_seconds"] == 240
+    assert overview.json()["successful_tool_executions"] == 1
+    assert usage.json()["voice_seconds"] == 240
+    assert usage.json()["estimated_cost_usd"] == 0.32
+    assert other_overview.json()["total_conversations"] == 1
+    assert other_overview.json()["completed_conversations"] == 0
+
+
+def test_ticket_workflow_enforces_tenant_scope_and_valid_transitions() -> None:
+    with TestClient(app) as client:
+        first_token = _register(client, "tickets@example.com", "Ticket Workspace")
+        first_headers = {"Authorization": f"Bearer {first_token}"}
+        second_token = _register(client, "other-tickets@example.com", "Other Ticket Workspace")
+        second_headers = {"Authorization": f"Bearer {second_token}"}
+
+        created = client.post(
+            "/api/v1/tickets",
+            headers=first_headers,
+            json={
+                "subject": "Package is delayed",
+                "description": "The package has not arrived by the expected date.",
+                "category": "delivery",
+                "priority": "high",
+                "customer_id": "invalid-customer-id",
+            },
+        )
+        assert created.status_code == 404
+
+        created = client.post(
+            "/api/v1/tickets",
+            headers=first_headers,
+            json={
+                "subject": "Package is delayed",
+                "description": "The package has not arrived by the expected date.",
+                "category": "delivery",
+                "priority": "high",
+            },
+        )
+        assert created.status_code == 201
+        ticket_id = created.json()["id"]
+
+        hidden = client.get(f"/api/v1/tickets/{ticket_id}", headers=second_headers)
+        comment = client.post(
+            f"/api/v1/tickets/{ticket_id}/comments",
+            headers=first_headers,
+            json={"body": "Checked carrier tracking.", "is_internal": True},
+        )
+        assigned = client.patch(
+            f"/api/v1/tickets/{ticket_id}",
+            headers=first_headers,
+            json={"status": "in_progress"},
+        )
+        invalid_transition = client.patch(
+            f"/api/v1/tickets/{ticket_id}",
+            headers=first_headers,
+            json={"status": "closed"},
+        )
+
+    assert hidden.status_code == 404
+    assert comment.status_code == 201
+    assert comment.json()["is_internal"] is True
+    assert assigned.status_code == 200
+    assert assigned.json()["status"] == "in_progress"
+    assert invalid_transition.status_code == 409

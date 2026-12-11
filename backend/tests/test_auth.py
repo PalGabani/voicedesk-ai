@@ -1,12 +1,15 @@
 from collections.abc import Generator
+from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
+import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
+from app.models import OrganizationInvitation
 
 test_engine = create_engine(
     "sqlite://",
@@ -65,3 +68,81 @@ def test_duplicate_registration_and_invalid_password_are_rejected() -> None:
         )
 
     assert response.status_code == 401
+
+
+def test_organization_invitation_is_one_time_and_role_scoped() -> None:
+    with TestClient(app) as client:
+        admin = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "owner@example.com",
+                "full_name": "Workspace Owner",
+                "password": "a-very-long-password",
+                "organization_name": "Invitation Workspace",
+            },
+        ).json()
+        admin_headers = {"Authorization": f"Bearer {admin['access_token']}"}
+        created = client.post(
+            "/api/v1/organizations/invitations",
+            headers=admin_headers,
+            json={"email": "manager@example.com", "role": "support_manager"},
+        )
+        assert created.status_code == 201
+        token = parse_qs(urlparse(created.json()["invitation_url"]).query)["token"][0]
+        accepted = client.post(
+            "/api/v1/auth/accept-invitation",
+            json={
+                "token": token,
+                "full_name": "Support Manager",
+                "password": "a-different-long-password",
+            },
+        )
+        repeated = client.post(
+            "/api/v1/auth/accept-invitation",
+            json={
+                "token": token,
+                "full_name": "Support Manager",
+                "password": "a-different-long-password",
+            },
+        )
+        members = client.get("/api/v1/organizations/members", headers=admin_headers)
+        manager_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
+        denied = client.get("/api/v1/organizations/members", headers=manager_headers)
+
+    assert accepted.status_code == 200
+    assert accepted.json()["organization"]["role"] == "support_manager"
+    assert repeated.status_code == 409
+    assert len(members.json()) == 2
+    assert denied.status_code == 403
+
+
+def test_google_login_verifies_identity_audience_and_email(monkeypatch) -> None:
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "voice-desk-test-client")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setattr(
+        "app.api.auth.httpx.get",
+        lambda *_args, **_kwargs: httpx.Response(
+            200,
+            json={
+                "aud": "voice-desk-test-client",
+                "iss": "https://accounts.google.com",
+                "email": "google-user@example.com",
+                "email_verified": "true",
+                "name": "Google User",
+            },
+        ),
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/auth/google",
+                json={"credential": "a-valid-looking-google-id-token-value"},
+            )
+    finally:
+        get_settings.cache_clear()
+
+    assert response.status_code == 200
+    assert response.json()["user"]["email"] == "google-user@example.com"
+    assert response.json()["organization"]["role"] == "organization_admin"

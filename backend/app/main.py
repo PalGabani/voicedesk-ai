@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import agents, auth, health, knowledge, support, voice
+from app.api import agents, analytics, auth, health, knowledge, organizations, support, voice
 from app.core.config import get_settings
 from app.database import Base, engine
 from app import models  # noqa: F401
@@ -36,6 +36,9 @@ app.add_middleware(
 )
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(agents.router, prefix="/api/v1")
+app.include_router(analytics.router, prefix="/api/v1")
+app.include_router(analytics.usage_router, prefix="/api/v1")
+app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")
 app.include_router(support.router, prefix="/api/v1")

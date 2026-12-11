@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "local-development-secret-change-before-deployment"
     jwt_expire_minutes: int = 60
     frontend_origin: str = "http://localhost:3000"
+    google_client_id: str | None = None
     openai_api_key: str | None = None
     openai_live_model: str = "gpt-live-1.1"
     openai_embedding_model: str = "text-embedding-3-small"

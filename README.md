@@ -9,7 +9,8 @@ The dashboard labels sample metrics as demo data; they are not production measur
 Prerequisites: Node.js 24+, Python 3.11+, Docker Desktop with Compose.
 
 1. Copy `.env.example` to `.env` and set a random `JWT_SECRET`. Add an OpenAI API key
-   to enable provider-backed voice and AI features.
+   to enable provider-backed voice and AI features. Google sign-in is optional; set
+   `GOOGLE_CLIENT_ID` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` to the same web client ID.
 2. Start the data services with `docker compose up -d db redis`.
 3. In `backend`, create and activate a virtual environment, then install
    `requirements.txt`. Run `fastapi dev app/main.py` from that directory.
@@ -31,3 +32,8 @@ secret management, storage, and monitoring.
 
 External providers and integrations are opt-in through environment variables. Never put
 provider keys in the browser, source control, or agent prompts.
+
+Workspace invitations create single-use links that administrators share through an
+approved channel; email delivery is not configured. Analytics use persisted workspace
+records, and provider cost is an estimate controlled by
+`ESTIMATED_VOICE_COST_PER_MINUTE_USD`, not a billing statement.

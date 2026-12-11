@@ -61,3 +61,130 @@ export type KnowledgeDocument = {
   chunk_count: number;
   created_at: string;
 };
+
+export type Customer = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  tags: string[];
+  created_at: string;
+};
+
+export type Ticket = {
+  id: string;
+  ticket_number: string;
+  customer_id: string | null;
+  conversation_id: string | null;
+  subject: string;
+  category: string;
+  priority: string;
+  source: string;
+  description: string;
+  status: string;
+  assignee_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TicketComment = {
+  id: string;
+  author_id: string;
+  body: string;
+  is_internal: boolean;
+  created_at: string;
+};
+
+export type TicketDetail = Ticket & { comments: TicketComment[] };
+
+export type Conversation = {
+  id: string;
+  agent_id: string;
+  agent_version_id: string | null;
+  customer_id: string | null;
+  status: string;
+  started_at: string;
+  ended_at: string | null;
+  duration_seconds: number;
+  summary: string | null;
+  intent: string | null;
+  sentiment: string | null;
+  resolution_status: string | null;
+  escalation_reason: string | null;
+  first_response_latency_ms: number | null;
+  estimated_cost_usd: number;
+};
+
+export type ConversationMessage = {
+  id: string;
+  role: string;
+  content: string;
+  provider_event_id: string | null;
+  created_at: string;
+};
+
+export type ToolExecution = {
+  id: string;
+  tool_name: string;
+  status: string;
+  result: Record<string, unknown> | null;
+  error_message: string | null;
+  latency_ms: number | null;
+  created_at: string;
+};
+
+export type ConversationDetail = Conversation & {
+  messages: ConversationMessage[];
+  tool_executions: ToolExecution[];
+};
+
+export type DailyActivity = {
+  day: string;
+  conversations: number;
+  completed: number;
+  escalated: number;
+};
+
+export type AnalyticsOverview = {
+  period_days: number;
+  total_conversations: number;
+  active_conversations: number;
+  completed_conversations: number;
+  escalated_conversations: number;
+  failed_conversations: number;
+  average_duration_seconds: number;
+  average_first_response_latency_ms: number | null;
+  estimated_cost_usd: number;
+  tool_executions: number;
+  successful_tool_executions: number;
+  monthly_voice_seconds: number;
+  monthly_voice_limit_seconds: number;
+  daily_activity: DailyActivity[];
+};
+
+export type UsageSummary = {
+  month: string;
+  voice_seconds: number;
+  voice_limit_seconds: number;
+  estimated_cost_usd: number;
+};
+
+export type OrganizationMember = {
+  id: string;
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: string;
+};
+
+export type OrganizationInvitation = {
+  id: string;
+  email: string;
+  role: string;
+  expires_at: string;
+  accepted_at: string | null;
+};
+
+export type InvitationCreated = OrganizationInvitation & {
+  invitation_url: string;
+};

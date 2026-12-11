@@ -10,6 +10,7 @@ const links = [
   ["Conversations", "/conversations", "◷"],
   ["Customers", "/customers", "♙"],
   ["Tickets", "/tickets", "▧"],
+  ["Analytics", "/analytics", "◈"],
   ["Evaluations", "/evaluations", "⌁"],
   ["Settings", "/settings", "⚙"],
 ];
