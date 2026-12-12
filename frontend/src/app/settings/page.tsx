@@ -7,12 +7,15 @@ import {
   type InvitationCreated,
   type OrganizationInvitation,
   type OrganizationMember,
+  type UsageSummary,
 } from "@/lib/api";
 import { WorkspaceFrame } from "@/components/WorkspaceFrame";
 
 export default function SettingsPage() {
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [invitations, setInvitations] = useState<OrganizationInvitation[]>([]);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [alertThreshold, setAlertThreshold] = useState("80");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("support_executive");
   const [invitationUrl, setInvitationUrl] = useState("");
@@ -21,12 +24,15 @@ export default function SettingsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [memberList, invitationList] = await Promise.all([
+      const [memberList, invitationList, usageSummary] = await Promise.all([
         apiRequest<OrganizationMember[]>("/organizations/members"),
         apiRequest<OrganizationInvitation[]>("/organizations/invitations"),
+        apiRequest<UsageSummary>("/usage"),
       ]);
       setMembers(memberList);
       setInvitations(invitationList);
+      setUsage(usageSummary);
+      setAlertThreshold(String(usageSummary.alert_threshold_percent));
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load workspace settings.");
@@ -38,11 +44,14 @@ export default function SettingsPage() {
     Promise.all([
       apiRequest<OrganizationMember[]>("/organizations/members"),
       apiRequest<OrganizationInvitation[]>("/organizations/invitations"),
+      apiRequest<UsageSummary>("/usage"),
     ])
-      .then(([memberList, invitationList]) => {
+      .then(([memberList, invitationList, usageSummary]) => {
         if (!active) return;
         setMembers(memberList);
         setInvitations(invitationList);
+        setUsage(usageSummary);
+        setAlertThreshold(String(usageSummary.alert_threshold_percent));
       })
       .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load workspace settings."); });
     return () => { active = false; };
@@ -103,6 +112,24 @@ export default function SettingsPage() {
     }
   }
 
+  async function saveAlertThreshold(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await apiRequest<{ threshold_percent: number }>("/usage/alert-threshold", {
+        method: "PATCH",
+        body: { threshold_percent: Number(alertThreshold) },
+      });
+      setAlertThreshold(String(result.threshold_percent));
+      setError("");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update usage alerts.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <WorkspaceFrame title="Settings">
       <div className="page-heading-row"><div><div className="eyebrow">WORKSPACE ACCESS</div><h1>Settings</h1><p>Manage workspace roles and share expiring member invitations.</p></div></div>
@@ -115,6 +142,9 @@ export default function SettingsPage() {
         {members.length === 0 ? <div className="empty-inline">No members found.</div> : <div className="table-scroll"><table><thead><tr><th>MEMBER</th><th>EMAIL</th><th>ROLE</th><th /></tr></thead><tbody>
           {members.map((member) => <tr key={member.id}><td>{member.full_name}</td><td>{member.email}</td><td><select className="role-select" value={member.role} disabled={busy} onChange={(event) => void updateRole(member.user_id, event.target.value)}><option value="organization_admin">Organization admin</option><option value="support_manager">Support manager</option><option value="support_executive">Support executive</option></select></td><td><button className="text-link remove-member" disabled={busy} onClick={() => void removeMember(member.user_id)}>Remove</button></td></tr>)}
         </tbody></table></div>}
+      </section>
+      <section className="panel settings-panel"><div className="panel-heading"><div><h2>Plan and usage alerts</h2><p>Usage caps are enforced for voice sessions and agent creation.</p></div><Link className="text-link" href="/analytics">View usage →</Link></div>
+        {usage ? <><div className="usage-plan-summary"><div><span>PLAN</span><strong>{usage.plan_name}</strong></div><div><span>VOICE MINUTES / MONTH</span><strong>{Math.floor(usage.voice_limit_seconds / 60)}</strong></div><div><span>ACTIVE AGENTS</span><strong>{usage.agent_count} / {usage.agent_limit}</strong></div><div><span>CONCURRENT SESSIONS</span><strong>{usage.concurrent_session_limit}</strong></div><div><span>BILLING</span><strong>Payment provider not connected</strong></div></div><form className="usage-alert-form" onSubmit={saveAlertThreshold}><label>Alert me at<select value={alertThreshold} onChange={(event) => setAlertThreshold(event.target.value)}><option value="50">50% of voice quota</option><option value="70">70% of voice quota</option><option value="80">80% of voice quota</option><option value="90">90% of voice quota</option><option value="100">100% of voice quota</option></select></label><button className="button button-primary" disabled={busy}>Save alert</button></form></> : <div className="loading-card">Loading plan and usage…</div>}
       </section>
       <section className="panel settings-panel"><div className="panel-heading"><div><h2>Invitations</h2><p>Active and previously accepted invitations</p></div></div>
         {invitations.length === 0 ? <div className="empty-inline">No invitations have been created.</div> : <div className="simple-list">{invitations.map((invitation) => <div className="simple-list-row" key={invitation.id}><span><strong>{invitation.email}</strong><small>{invitation.role.replace("_", " ")} · expires {new Date(invitation.expires_at).toLocaleDateString()}</small></span><span className={`status-pill ${invitation.accepted_at ? "green" : "amber"}`}>{invitation.accepted_at ? "accepted" : "sent"}</span></div>)}</div>}

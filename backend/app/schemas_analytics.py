@@ -1,6 +1,6 @@
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DailyActivity(BaseModel):
@@ -46,3 +46,18 @@ class UsageSummary(BaseModel):
     voice_seconds: int
     voice_limit_seconds: int
     estimated_cost_usd: float
+    plan_name: str
+    subscription_status: str
+    agent_count: int
+    agent_limit: int
+    concurrent_session_limit: int
+    alert_threshold_percent: int
+    alert_state: str
+
+
+class UsageAlertUpdate(BaseModel):
+    threshold_percent: int = Field(ge=50, le=100)
+
+
+class UsageAlertSettings(BaseModel):
+    threshold_percent: int

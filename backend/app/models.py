@@ -366,6 +366,28 @@ class UsageLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        UniqueConstraint("organization_id", name="uq_subscription_organization"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    organization_id: Mapped[str] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    plan_name: Mapped[str] = mapped_column(String(40), default="starter", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="active", nullable=False)
+    voice_minutes_limit: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    max_concurrent_sessions: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    max_agents: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    usage_alert_threshold_percent: Mapped[int] = mapped_column(Integer, default=80, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
 class EvaluationCase(Base):
     __tablename__ = "evaluation_cases"
 

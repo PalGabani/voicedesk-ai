@@ -12,6 +12,7 @@ from app.models import (
     Conversation,
     Customer,
     EvaluationRun,
+    Subscription,
     Ticket,
     ToolExecution,
     UsageLog,
@@ -256,6 +257,13 @@ def test_analytics_and_usage_are_scoped_to_the_current_organization() -> None:
             conversation.first_response_latency_ms = 900
             conversation.resolution_status = "resolved"
             conversation.estimated_cost_usd = 0.32
+            subscription = db.scalar(
+                select(Subscription).where(
+                    Subscription.organization_id == conversation.organization_id
+                )
+            )
+            assert subscription is not None
+            subscription.voice_minutes_limit = 4
             db.add(
                 UsageLog(
                     organization_id=conversation.organization_id,
@@ -280,6 +288,16 @@ def test_analytics_and_usage_are_scoped_to_the_current_organization() -> None:
 
         headers = {"Authorization": f"Bearer {first_token}"}
         overview = client.get("/api/v1/analytics/overview?days=7", headers=headers)
+        alert_settings = client.patch(
+            "/api/v1/usage/alert-threshold",
+            headers=headers,
+            json={"threshold_percent": 60},
+        )
+        invalid_alert_settings = client.patch(
+            "/api/v1/usage/alert-threshold",
+            headers=headers,
+            json={"threshold_percent": 40},
+        )
         usage = client.get("/api/v1/usage", headers=headers)
         other_overview = client.get(
             "/api/v1/analytics/overview",
@@ -294,8 +312,49 @@ def test_analytics_and_usage_are_scoped_to_the_current_organization() -> None:
     assert overview.json()["successful_tool_executions"] == 1
     assert usage.json()["voice_seconds"] == 240
     assert usage.json()["estimated_cost_usd"] == 0.32
+    assert alert_settings.json()["threshold_percent"] == 60
+    assert invalid_alert_settings.status_code == 422
+    assert usage.json()["plan_name"] == "starter"
+    assert usage.json()["voice_limit_seconds"] == 240
+    assert usage.json()["alert_state"] == "limit_reached"
+    assert usage.json()["alert_threshold_percent"] == 60
     assert other_overview.json()["total_conversations"] == 1
     assert other_overview.json()["completed_conversations"] == 0
+
+
+def test_workspace_quotas_limit_agents_and_voice_sessions() -> None:
+    with TestClient(app) as client:
+        token = _register(client, "quota@example.com", "Quota Workspace")
+        headers = {"Authorization": f"Bearer {token}"}
+        with TestSession() as db:
+            subscription = db.scalar(select(Subscription))
+            assert subscription is not None
+            subscription.max_agents = 1
+            subscription.voice_minutes_limit = 1
+            db.commit()
+
+        agent = client.post(
+            "/api/v1/agents",
+            headers=headers,
+            json={"name": "First agent"},
+        )
+        second_agent = client.post(
+            "/api/v1/agents",
+            headers=headers,
+            json={"name": "Second agent"},
+        )
+        assert agent.status_code == 201
+        assert second_agent.status_code == 429
+        assert client.post(
+            f"/api/v1/agents/{agent.json()['id']}/publish",
+            headers=headers,
+        ).status_code == 200
+        voice_session = client.post(
+            "/api/v1/voice/sessions",
+            json={"agent_id": agent.json()["id"], "consent_given": True},
+        )
+
+    assert voice_session.status_code == 429
 
 
 def test_ticket_workflow_enforces_tenant_scope_and_valid_transitions() -> None:

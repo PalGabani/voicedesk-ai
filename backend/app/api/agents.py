@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.dependencies import AuthContext, CurrentAuth, DbSession, require_roles
-from app.models import Agent, AgentVersion, KnowledgeBase
+from app.models import Agent, AgentVersion, KnowledgeBase, Organization, Subscription
 from app.schemas_agents import (
     AgentCreate,
     AgentPatch,
@@ -89,6 +89,24 @@ def list_agents(auth: CurrentAuth, db: DbSession) -> list[Agent]:
 
 @router.post("", response_model=AgentRead, status_code=status.HTTP_201_CREATED)
 def create_agent(payload: AgentCreate, auth: ManagerAuth, db: DbSession) -> Agent:
+    db.execute(
+        select(Organization.id)
+        .where(Organization.id == auth.organization_id)
+        .with_for_update()
+    ).scalar_one()
+    subscription = db.scalar(
+        select(Subscription).where(Subscription.organization_id == auth.organization_id)
+    )
+    if subscription is None:
+        raise HTTPException(status_code=503, detail="Workspace plan configuration is unavailable")
+    active_agents = db.scalar(
+        select(func.count()).select_from(Agent).where(
+            Agent.organization_id == auth.organization_id,
+            Agent.status != "archived",
+        )
+    ) or 0
+    if active_agents >= subscription.max_agents:
+        raise HTTPException(status_code=429, detail="The workspace agent limit has been reached")
     _validate_agent_knowledge_bases(db, auth.organization_id, payload.knowledge_base_ids)
     agent = Agent(organization_id=auth.organization_id, **payload.model_dump())
     db.add(agent)

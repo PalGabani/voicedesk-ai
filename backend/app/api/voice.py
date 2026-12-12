@@ -11,7 +11,15 @@ from sqlalchemy import func, select
 from app.ai.realtime import create_live_session
 from app.core.config import get_settings
 from app.dependencies import DbSession
-from app.models import Agent, AgentVersion, Conversation, ConversationMessage, Organization, UsageLog
+from app.models import (
+    Agent,
+    AgentVersion,
+    Conversation,
+    ConversationMessage,
+    Organization,
+    Subscription,
+    UsageLog,
+)
 from app.schemas_support import ConversationMessageRead, ConversationRead
 from app.schemas_voice import (
     ConversationEnd,
@@ -93,6 +101,14 @@ def create_voice_session(
     if version is None:
         raise HTTPException(status_code=409, detail="Published agent version is unavailable")
 
+    subscription = db.scalar(
+        select(Subscription).where(Subscription.organization_id == agent.organization_id)
+    )
+    if subscription is None:
+        raise HTTPException(status_code=503, detail="Workspace plan configuration is unavailable")
+    if subscription.status != "active":
+        raise HTTPException(status_code=403, detail="The workspace subscription is not active")
+
     settings = get_settings()
     now = datetime.now(timezone.utc)
     month_start = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
@@ -116,7 +132,7 @@ def create_voice_session(
             )
         )
     )
-    if len(active_sessions) >= settings.max_concurrent_voice_sessions:
+    if len(active_sessions) >= subscription.max_concurrent_sessions:
         raise HTTPException(status_code=429, detail="Concurrent voice-session limit has been reached")
     reserved_seconds = 0
     for session in active_sessions:
@@ -125,7 +141,7 @@ def create_voice_session(
             reserved_seconds += reserved_agent.max_call_duration
     if (
         used_seconds + reserved_seconds + agent.max_call_duration
-        > settings.voice_minutes_monthly_limit * 60
+        > subscription.voice_minutes_limit * 60
     ):
         raise HTTPException(status_code=429, detail="Monthly voice-minute limit has been reached")
 

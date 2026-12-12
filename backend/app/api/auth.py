@@ -30,6 +30,7 @@ from app.schemas import (
     UserRead,
 )
 from app.security import create_access_token, hash_password, slugify, verify_password
+from app.services.subscriptions import create_default_subscription
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -75,6 +76,7 @@ def register(payload: RegisterRequest, db: DbSession) -> TokenResponse:
     try:
         db.add_all([user, organization])
         db.flush()
+        db.add(create_default_subscription(organization.id))
         db.add(
             OrganizationMember(
                 user_id=user.id,
@@ -255,6 +257,7 @@ def login_with_google(payload: GoogleLoginRequest, db: DbSession) -> TokenRespon
         )
         db.add_all([user, organization])
         db.flush()
+        db.add(create_default_subscription(organization.id))
         membership = OrganizationMember(
             user_id=user.id,
             organization_id=organization.id,

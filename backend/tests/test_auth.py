@@ -108,12 +108,18 @@ def test_organization_invitation_is_one_time_and_role_scoped() -> None:
         members = client.get("/api/v1/organizations/members", headers=admin_headers)
         manager_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
         denied = client.get("/api/v1/organizations/members", headers=manager_headers)
+        denied_usage_update = client.patch(
+            "/api/v1/usage/alert-threshold",
+            headers=manager_headers,
+            json={"threshold_percent": 90},
+        )
 
     assert accepted.status_code == 200
     assert accepted.json()["organization"]["role"] == "support_manager"
     assert repeated.status_code == 409
     assert len(members.json()) == 2
     assert denied.status_code == 403
+    assert denied_usage_update.status_code == 403
 
 
 def test_user_can_switch_only_between_workspaces_they_belong_to() -> None:

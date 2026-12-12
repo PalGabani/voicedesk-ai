@@ -43,3 +43,8 @@ Conversation summaries and evaluation runs use the configured OpenAI chat model 
 require `OPENAI_API_KEY`. Evaluation checks answer phrases and tool selection without
 executing business tools. Generated summaries analyze transcript content and are stored
 with the conversation.
+
+Each workspace receives a starter subscription with configurable voice-minute,
+concurrent-session, and agent limits. Administrators can set an in-product usage alert
+threshold in Settings. Payment processing is not configured; displayed costs are
+estimates and no payment method is collected.

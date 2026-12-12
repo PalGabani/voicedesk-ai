@@ -2,17 +2,18 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 
-from app.core.config import get_settings
 from app.dependencies import AuthContext, DbSession, require_roles
-from app.models import Conversation, ToolExecution, UsageLog
+from app.models import Agent, Conversation, Subscription, ToolExecution, UsageLog
 from app.schemas_analytics import (
     AnalyticsOverview,
     DailyActivity,
     ModelUsage,
     TopIntent,
+    UsageAlertSettings,
+    UsageAlertUpdate,
     UsageSummary,
 )
 
@@ -22,6 +23,16 @@ AnalyticsAuth = Annotated[
     AuthContext,
     Depends(require_roles("organization_admin", "support_manager")),
 ]
+AdminAuth = Annotated[AuthContext, Depends(require_roles("organization_admin"))]
+
+
+def _get_subscription(db: DbSession, organization_id: str) -> Subscription:
+    subscription = db.scalar(
+        select(Subscription).where(Subscription.organization_id == organization_id)
+    )
+    if subscription is None:
+        raise HTTPException(status_code=503, detail="Workspace plan configuration is unavailable")
+    return subscription
 
 
 @router.get("/overview", response_model=AnalyticsOverview)
@@ -80,7 +91,7 @@ def get_analytics_overview(
             )
         )
     )
-    settings = get_settings()
+    subscription = _get_subscription(db, auth.organization_id)
     intent_counts = Counter(
         item.intent for item in conversations if item.intent
     )
@@ -116,7 +127,7 @@ def get_analytics_overview(
         tool_executions=len(tool_executions),
         successful_tool_executions=sum(item.status == "succeeded" for item in tool_executions),
         monthly_voice_seconds=sum(item.voice_seconds for item in month_usage),
-        monthly_voice_limit_seconds=settings.voice_minutes_monthly_limit * 60,
+        monthly_voice_limit_seconds=subscription.voice_minutes_limit * 60,
         daily_activity=activity,
         top_intents=[
             TopIntent(intent=intent, conversations=count)
@@ -141,9 +152,44 @@ def get_usage_summary(auth: AnalyticsAuth, db: DbSession) -> UsageSummary:
             )
         )
     )
+    subscription = _get_subscription(db, auth.organization_id)
+    voice_seconds = sum(item.voice_seconds for item in rows)
+    voice_limit_seconds = subscription.voice_minutes_limit * 60
+    usage_percent = voice_seconds / max(voice_limit_seconds, 1) * 100
+    agent_count = db.scalar(
+        select(func.count()).select_from(Agent).where(
+            Agent.organization_id == auth.organization_id,
+            Agent.status != "archived",
+        )
+    ) or 0
     return UsageSummary(
         month=month_start.date(),
-        voice_seconds=sum(item.voice_seconds for item in rows),
-        voice_limit_seconds=get_settings().voice_minutes_monthly_limit * 60,
+        voice_seconds=voice_seconds,
+        voice_limit_seconds=voice_limit_seconds,
         estimated_cost_usd=round(sum(item.estimated_cost_usd for item in rows), 6),
+        plan_name=subscription.plan_name,
+        subscription_status=subscription.status,
+        agent_count=agent_count,
+        agent_limit=subscription.max_agents,
+        concurrent_session_limit=subscription.max_concurrent_sessions,
+        alert_threshold_percent=subscription.usage_alert_threshold_percent,
+        alert_state=(
+            "limit_reached"
+            if usage_percent >= 100
+            else "warning"
+            if usage_percent >= subscription.usage_alert_threshold_percent
+            else "normal"
+        ),
     )
+
+
+@usage_router.patch("/alert-threshold", response_model=UsageAlertSettings)
+def update_usage_alert_threshold(
+    payload: UsageAlertUpdate,
+    auth: AdminAuth,
+    db: DbSession,
+) -> UsageAlertSettings:
+    subscription = _get_subscription(db, auth.organization_id)
+    subscription.usage_alert_threshold_percent = payload.threshold_percent
+    db.commit()
+    return UsageAlertSettings(threshold_percent=subscription.usage_alert_threshold_percent)

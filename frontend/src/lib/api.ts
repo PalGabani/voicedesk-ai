@@ -195,6 +195,13 @@ export type UsageSummary = {
   voice_seconds: number;
   voice_limit_seconds: number;
   estimated_cost_usd: number;
+  plan_name: string;
+  subscription_status: string;
+  agent_count: number;
+  agent_limit: number;
+  concurrent_session_limit: number;
+  alert_threshold_percent: number;
+  alert_state: "normal" | "warning" | "limit_reached";
 };
 
 export type OrganizationMember = {
