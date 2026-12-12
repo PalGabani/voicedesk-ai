@@ -158,6 +158,7 @@ td:first-child { display: flex; align-items: center; gap: 9px; }
 .workspace-shell{display:flex;min-height:100vh;background:#f8f8fb}
 .workspace-sidebar{position:fixed;inset:0 auto 0 0;z-index:4;display:flex;width:246px;flex-direction:column;border-right:1px solid #eeedf3;background:#fff;padding:23px 15px 15px}
 .workspace-sidebar .workspace-switcher{margin:31px 1px 27px}
+.workspace-select{width:100%;min-width:0;flex:1;border:0;outline:none;background:#fff;color:#505162;font:inherit;font-size:9px;font-weight:600}.workspace-select:disabled{appearance:none;opacity:1}.workspace-select option{font-weight:400}
 .workspace-sidebar-foot{display:grid;gap:12px;margin-top:auto;padding:14px 8px 0;border-top:1px solid #f0eff3}
 .system-indicator{display:flex;align-items:center;gap:7px;color:#7e8290;font-size:9px}
 .system-indicator i{width:6px;height:6px;border-radius:50%;background:#53b587}

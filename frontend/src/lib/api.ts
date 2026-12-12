@@ -205,6 +205,14 @@ export type OrganizationMember = {
   role: string;
 };
 
+export type WorkspaceSummary = {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+  is_current: boolean;
+};
+
 export type OrganizationInvitation = {
   id: string;
   email: string;

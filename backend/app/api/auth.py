@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.dependencies import DbSession
+from app.dependencies import CurrentAuth, DbSession
 from app.models import (
     Customer,
     Order,
@@ -24,6 +24,7 @@ from app.schemas import (
     InvitationAcceptRequest,
     LoginRequest,
     OrganizationRead,
+    OrganizationSwitchRequest,
     RegisterRequest,
     TokenResponse,
     UserRead,
@@ -130,6 +131,26 @@ def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
     if organization is None:
         raise HTTPException(status_code=403, detail="Organization is unavailable")
     return _token_response(user, organization, membership.role)
+
+
+@router.post("/switch-organization", response_model=TokenResponse)
+def switch_organization(
+    payload: OrganizationSwitchRequest,
+    auth: CurrentAuth,
+    db: DbSession,
+) -> TokenResponse:
+    membership = db.scalar(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == payload.organization_id,
+            OrganizationMember.user_id == auth.user.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    organization = db.get(Organization, membership.organization_id)
+    if organization is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return _token_response(auth.user, organization, membership.role)
 
 
 @router.post("/accept-invitation", response_model=TokenResponse)

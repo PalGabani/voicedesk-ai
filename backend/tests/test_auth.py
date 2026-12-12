@@ -116,6 +116,66 @@ def test_organization_invitation_is_one_time_and_role_scoped() -> None:
     assert denied.status_code == 403
 
 
+def test_user_can_switch_only_between_workspaces_they_belong_to() -> None:
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "multi@example.com",
+                "full_name": "Multi Workspace User",
+                "password": "a-very-long-password",
+                "organization_name": "First Workspace",
+            },
+        ).json()
+        second = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "second-owner@example.com",
+                "full_name": "Second Workspace Owner",
+                "password": "another-long-password",
+                "organization_name": "Second Workspace",
+            },
+        ).json()
+        second_headers = {"Authorization": f"Bearer {second['access_token']}"}
+        invitation = client.post(
+            "/api/v1/organizations/invitations",
+            headers=second_headers,
+            json={"email": "multi@example.com", "role": "support_executive"},
+        )
+        token = parse_qs(urlparse(invitation.json()["invitation_url"]).query)["token"][0]
+        accepted = client.post(
+            "/api/v1/auth/accept-invitation",
+            json={"token": token, "password": "a-very-long-password"},
+        )
+        first_headers = {"Authorization": f"Bearer {first['access_token']}"}
+        workspaces = client.get("/api/v1/organizations/mine", headers=first_headers)
+        switched = client.post(
+            "/api/v1/auth/switch-organization",
+            headers=first_headers,
+            json={"organization_id": second["organization"]["id"]},
+        )
+        denied = client.post(
+            "/api/v1/auth/switch-organization",
+            headers=first_headers,
+            json={"organization_id": "not-a-member-workspace"},
+        )
+        switched_headers = {"Authorization": f"Bearer {switched.json()['access_token']}"}
+        switched_workspaces = client.get("/api/v1/organizations/mine", headers=switched_headers)
+
+    assert invitation.status_code == 201
+    assert accepted.status_code == 200
+    assert workspaces.status_code == 200
+    assert len(workspaces.json()) == 2
+    assert sum(workspace["is_current"] for workspace in workspaces.json()) == 1
+    assert switched.status_code == 200
+    assert switched.json()["organization"]["id"] == second["organization"]["id"]
+    assert switched.json()["organization"]["role"] == "support_executive"
+    assert denied.status_code == 404
+    current_workspace = next(item for item in switched_workspaces.json() if item["is_current"])
+    assert current_workspace["id"] == second["organization"]["id"]
+    assert current_workspace["role"] == "support_executive"
+
+
 def test_google_login_verifies_identity_audience_and_email(monkeypatch) -> None:
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "voice-desk-test-client")
     from app.core.config import get_settings

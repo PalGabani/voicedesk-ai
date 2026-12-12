@@ -8,18 +8,39 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 
 from app.core.config import get_settings
-from app.dependencies import AuthContext, DbSession, require_roles
-from app.models import OrganizationInvitation, OrganizationMember, User
+from app.dependencies import AuthContext, CurrentAuth, DbSession, require_roles
+from app.models import Organization, OrganizationInvitation, OrganizationMember, User
 from app.schemas import (
     InvitationCreate,
     InvitationCreated,
     InvitationRead,
     MemberRoleUpdate,
     OrganizationMemberRead,
+    WorkspaceRead,
 )
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 AdminAuth = Annotated[AuthContext, Depends(require_roles("organization_admin"))]
+
+
+@router.get("/mine", response_model=list[WorkspaceRead])
+def list_my_workspaces(auth: CurrentAuth, db: DbSession) -> list[WorkspaceRead]:
+    memberships = db.execute(
+        select(OrganizationMember, Organization)
+        .join(Organization, Organization.id == OrganizationMember.organization_id)
+        .where(OrganizationMember.user_id == auth.user.id)
+        .order_by(Organization.name)
+    ).all()
+    return [
+        WorkspaceRead(
+            id=organization.id,
+            name=organization.name,
+            slug=organization.slug,
+            role=membership.role,
+            is_current=organization.id == auth.organization_id,
+        )
+        for membership, organization in memberships
+    ]
 
 
 @router.get("/members", response_model=list[OrganizationMemberRead])

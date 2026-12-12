@@ -31,6 +31,18 @@ class OrganizationRead(BaseModel):
     role: str
 
 
+class OrganizationSwitchRequest(BaseModel):
+    organization_id: str = Field(min_length=1, max_length=36)
+
+
+class WorkspaceRead(BaseModel):
+    id: str
+    name: str
+    slug: str
+    role: str
+    is_current: bool
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
