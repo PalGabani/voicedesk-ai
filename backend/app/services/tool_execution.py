@@ -181,11 +181,34 @@ def execute_tool(
         status = "succeeded"
         pending_action = None
         if tool_name == "search_knowledge_base":
+            configured_bases = version.configuration.get("knowledge_base_ids", []) if version else []
+            if (
+                configured_bases
+                and payload.knowledge_base_id is not None
+                and payload.knowledge_base_id not in configured_bases
+            ):
+                result = {
+                    "success": False,
+                    "error": "This agent is not authorized to search that knowledge base",
+                }
+                latency_ms = int((time_module.perf_counter() - started) * 1000)
+                _record_execution(
+                    db,
+                    conversation,
+                    tool_name,
+                    idempotency_key,
+                    arguments,
+                    result,
+                    "failed",
+                    latency_ms,
+                )
+                db.commit()
+                return result, None
             found = search_tenant_knowledge(
                 db,
                 conversation.organization_id,
                 payload.query,
-                payload.knowledge_base_id,
+                payload.knowledge_base_id or (configured_bases or None),
                 5,
             )
             result = {

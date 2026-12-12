@@ -39,6 +39,15 @@ export type Agent = {
   description: string;
   language: string;
   voice: string;
+  speaking_rate: number;
+  greeting: string;
+  system_prompt: string;
+  fallback_text: string;
+  business_hours: Record<string, unknown>;
+  escalation_rules: Record<string, unknown>;
+  permitted_tools: string[];
+  knowledge_base_ids: string[];
+  max_call_duration: number;
   status: "draft" | "published" | "paused" | "archived";
   active_version_id: string | null;
   updated_at: string;

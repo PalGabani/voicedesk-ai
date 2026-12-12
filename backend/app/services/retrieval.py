@@ -15,7 +15,7 @@ def search_tenant_knowledge(
     db: Session,
     organization_id: str,
     query: str,
-    knowledge_base_id: str | None,
+    knowledge_base_id: str | list[str] | None,
     top_k: int,
 ) -> list[KnowledgeSearchResult]:
     statement = (
@@ -27,7 +27,19 @@ def search_tenant_knowledge(
             Document.status == "ready",
         )
     )
-    if knowledge_base_id:
+    if isinstance(knowledge_base_id, list):
+        knowledge_bases = set(
+            db.scalars(
+                select(KnowledgeBase.id).where(
+                    KnowledgeBase.id.in_(knowledge_base_id),
+                    KnowledgeBase.organization_id == organization_id,
+                )
+            )
+        )
+        if knowledge_bases != set(knowledge_base_id):
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        statement = statement.where(Document.knowledge_base_id.in_(knowledge_base_id))
+    elif knowledge_base_id:
         knowledge_base = db.scalar(
             select(KnowledgeBase.id).where(
                 KnowledgeBase.id == knowledge_base_id,

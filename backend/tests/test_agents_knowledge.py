@@ -115,3 +115,115 @@ def test_document_upload_and_search_are_tenant_scoped(tmp_path, monkeypatch) -> 
             assert not list(tmp_path.iterdir())
     finally:
         get_settings.cache_clear()
+
+
+def test_agent_configuration_persists_and_rejects_foreign_knowledge_bases() -> None:
+    with TestClient(app) as client:
+        token = _register(client, "agent-config@example.com", "Agent Config Workspace")
+        headers = {"Authorization": f"Bearer {token}"}
+        base = client.post(
+            "/api/v1/knowledge/bases",
+            headers=headers,
+            json={"name": "Returns policy"},
+        ).json()
+        other_token = _register(client, "other-config@example.com", "Other Agent Config")
+        other_base = client.post(
+            "/api/v1/knowledge/bases",
+            headers={"Authorization": f"Bearer {other_token}"},
+            json={"name": "Private base"},
+        ).json()
+
+        rejected = client.post(
+            "/api/v1/agents",
+            headers=headers,
+            json={
+                "name": "Cross-tenant agent",
+                "knowledge_base_ids": [other_base["id"]],
+            },
+        )
+        created = client.post(
+            "/api/v1/agents",
+            headers=headers,
+            json={
+                "name": "Configured agent",
+                "language": "en",
+                "speaking_rate": 1.4,
+                "fallback_text": "I will arrange a callback.",
+                "business_hours": {
+                    "timezone": "UTC",
+                    "days": {"monday": {"open": "09:00", "close": "17:00"}},
+                },
+                "escalation_rules": {
+                    "max_tool_failures": 3,
+                    "escalate_on_low_confidence": True,
+                    "sensitive_keywords": ["legal advice"],
+                },
+                "knowledge_base_ids": [base["id"]],
+                "permitted_tools": ["search_knowledge_base", "transfer_to_human"],
+            },
+        )
+
+    assert rejected.status_code == 422
+    assert created.status_code == 201
+    assert created.json()["knowledge_base_ids"] == [base["id"]]
+    assert created.json()["business_hours"]["timezone"] == "UTC"
+    assert created.json()["speaking_rate"] == 1.4
+    assert created.json()["permitted_tools"] == ["search_knowledge_base", "transfer_to_human"]
+
+
+def test_business_hour_policy_rejects_invalid_schedules_and_out_of_hours_calls() -> None:
+    from app.services.agent_schedule import is_within_business_hours
+    from datetime import datetime, timezone
+
+    within_hours = is_within_business_hours(
+        {
+            "timezone": "UTC",
+            "days": {"monday": {"open": "09:00", "close": "17:00"}},
+        },
+        datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc),
+    )
+    outside_hours = is_within_business_hours(
+        {
+            "timezone": "UTC",
+            "days": {"monday": {"open": "09:00", "close": "17:00"}},
+        },
+        datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc),
+    )
+    assert within_hours is True
+    assert outside_hours is False
+
+    with TestClient(app) as client:
+        token = _register(client, "closed-agent@example.com", "Closed Agent Workspace")
+        headers = {"Authorization": f"Bearer {token}"}
+        created = client.post(
+            "/api/v1/agents",
+            headers=headers,
+            json={
+                "name": "Closed agent",
+                "business_hours": {
+                    "timezone": "UTC",
+                    "days": {"monday": {"closed": True}},
+                },
+            },
+        )
+        agent_id = created.json()["id"]
+        client.post(f"/api/v1/agents/{agent_id}/publish", headers=headers)
+        denied = client.post(
+            "/api/v1/voice/sessions",
+            json={"agent_id": agent_id, "consent_given": True},
+        )
+        malformed = client.post(
+            "/api/v1/agents",
+            headers=headers,
+            json={
+                "name": "Invalid schedule",
+                "business_hours": {
+                    "timezone": "UTC",
+                    "days": {"monday": {"open": "17:00", "close": "09:00"}},
+                },
+            },
+        )
+
+    assert created.status_code == 201
+    assert denied.status_code == 403
+    assert malformed.status_code == 422

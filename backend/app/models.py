@@ -102,6 +102,7 @@ class Agent(Base):
     business_hours: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     escalation_rules: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     permitted_tools: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    knowledge_base_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     max_call_duration: Mapped[int] = mapped_column(Integer, default=1800, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
     active_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)

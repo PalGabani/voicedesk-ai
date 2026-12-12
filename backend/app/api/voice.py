@@ -26,6 +26,7 @@ from app.schemas_voice import (
     VoiceConnectResponse,
 )
 from app.services.conversations import finish_conversation
+from app.services.agent_schedule import is_within_business_hours
 from app.services.orchestration import run_delegation
 from app.services.tool_execution import confirm_pending_tool
 
@@ -79,6 +80,8 @@ def create_voice_session(
     )
     if agent is None or not agent.active_version_id:
         raise HTTPException(status_code=404, detail="Published agent not found")
+    if not is_within_business_hours(agent.business_hours):
+        raise HTTPException(status_code=403, detail="This agent is currently outside business hours")
 
     version = db.scalar(
         select(AgentVersion).where(

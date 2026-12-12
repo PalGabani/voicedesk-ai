@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, type FormEvent, useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { Agent, apiRequest } from "@/lib/api";
+import { Agent, apiRequest, type KnowledgeBase } from "@/lib/api";
 import { WorkspaceFrame } from "@/components/WorkspaceFrame";
 
 type Version = { id: string; version: number; published_at: string };
@@ -12,8 +12,21 @@ type AgentDetail = Agent & {
   system_prompt: string;
   fallback_text: string;
   permitted_tools: string[];
+  knowledge_base_ids: string[];
   max_call_duration: number;
 };
+
+const availableTools = [
+  ["search_knowledge_base", "Search selected knowledge"],
+  ["get_customer", "Verify a customer"],
+  ["get_order_status", "Look up order status"],
+  ["create_support_ticket", "Create support tickets"],
+  ["check_availability", "Check appointment slots"],
+  ["book_appointment", "Book appointments"],
+  ["send_email", "Send email confirmations"],
+  ["transfer_to_human", "Request human follow-up"],
+  ["end_call", "End the conversation"],
+];
 
 export default function AgentDetailPage() {
   return <Suspense fallback={<div className="loading-card">Loading agent…</div>}><AgentDetailContent /></Suspense>;
@@ -23,6 +36,7 @@ function AgentDetailContent() {
   const { agentId } = useParams<{ agentId: string }>();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [versions, setVersions] = useState<Version[]>([]);
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [question, setQuestion] = useState("");
   const [reply, setReply] = useState("");
   const [error, setError] = useState("");
@@ -47,11 +61,13 @@ function AgentDetailContent() {
     Promise.all([
       apiRequest<AgentDetail>(`/agents/${agentId}`),
       apiRequest<Version[]>(`/agents/${agentId}/versions`),
+      apiRequest<KnowledgeBase[]>("/knowledge/bases"),
     ])
-      .then(([current, history]) => {
+      .then(([current, history, bases]) => {
         if (!active) return;
         setAgent(current);
         setVersions(history);
+        setKnowledgeBases(bases);
         setError("");
       })
       .catch((reason: unknown) => {
@@ -84,8 +100,17 @@ function AgentDetailContent() {
         body: {
           name: formData.get("name"),
           description: formData.get("description"),
+          language: formData.get("language"),
+          voice: formData.get("voice"),
+          speaking_rate: Number(formData.get("speaking_rate")),
+          max_call_duration: Number(formData.get("max_call_duration")),
           greeting: formData.get("greeting"),
           system_prompt: formData.get("system_prompt"),
+          fallback_text: formData.get("fallback_text"),
+          business_hours: JSON.parse(String(formData.get("business_hours"))),
+          escalation_rules: JSON.parse(String(formData.get("escalation_rules"))),
+          permitted_tools: formData.getAll("permitted_tools"),
+          knowledge_base_ids: formData.getAll("knowledge_base_ids"),
         },
       });
       setAgent(updated);
@@ -124,10 +149,18 @@ function AgentDetailContent() {
             <div className="form-stack">
               <label>Agent name<input name="name" required minLength={2} maxLength={120} defaultValue={agent.name} /></label>
               <label>Description<input name="description" maxLength={500} defaultValue={agent.description} /></label>
+              <label>Language<select name="language" defaultValue={agent.language}><option value="en">English</option></select></label>
+              <label>Voice<select name="voice" defaultValue={agent.voice}><option value="marin">Marin</option><option value="pearl">Pearl</option><option value="willow">Willow</option><option value="meridian">Meridian</option><option value="vesper">Vesper</option><option value="gleam">Gleam</option><option value="ripple">Ripple</option><option value="halo">Halo</option></select></label>
+              <label>Speaking speed: {agent.speaking_rate.toFixed(1)}×<input name="speaking_rate" type="range" min="0.5" max="2" step="0.1" defaultValue={agent.speaking_rate} /></label>
+              <label>Maximum call duration<select name="max_call_duration" defaultValue={agent.max_call_duration}><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="1800">30 minutes</option><option value="3600">60 minutes</option><option value="7200">120 minutes</option></select></label>
               <label>Greeting<textarea name="greeting" rows={3} defaultValue={agent.greeting} /></label>
               <label>System prompt<textarea name="system_prompt" rows={8} required minLength={10} defaultValue={agent.system_prompt} /></label>
+              <label>Fallback response<textarea name="fallback_text" rows={3} required defaultValue={agent.fallback_text} /></label>
+              <label>Business-hours schedule (JSON)<textarea name="business_hours" rows={6} defaultValue={JSON.stringify(agent.business_hours, null, 2)} /><small className="editor-hint">Use timezone, always_open, and weekday schedules with HH:MM open/close times.</small></label>
+              <label>Escalation rules (JSON)<textarea name="escalation_rules" rows={5} defaultValue={JSON.stringify(agent.escalation_rules, null, 2)} /><small className="editor-hint">Supported keys: max_tool_failures, escalate_on_low_confidence, sensitive_keywords.</small></label>
             </div>
-            <div className="agent-settings-summary"><span>Language <strong>{agent.language}</strong></span><span>Voice <strong>{agent.voice}</strong></span><span>Max duration <strong>{Math.round(agent.max_call_duration / 60)} min</strong></span><span>Tools <strong>{agent.permitted_tools.join(", ")}</strong></span></div>
+            <div className="editor-section"><h3>Knowledge bases</h3>{knowledgeBases.length ? <div className="agent-choice-list">{knowledgeBases.map((base) => <label key={base.id}><input type="checkbox" name="knowledge_base_ids" value={base.id} defaultChecked={agent.knowledge_base_ids.includes(base.id)} /><span>{base.name}</span></label>)}</div> : <div className="empty-inline">No knowledge bases available.</div>}</div>
+            <div className="editor-section"><h3>Permitted tools</h3><div className="agent-choice-list">{availableTools.map(([tool, title]) => <label key={tool}><input type="checkbox" name="permitted_tools" value={tool} defaultChecked={agent.permitted_tools.includes(tool)} /><span>{title}<small>{tool}</small></span></label>)}</div></div>
             <div className="editor-actions"><button className="button button-secondary" type="submit" disabled={busy}>Save draft</button><button className="button button-primary" type="button" onClick={() => void perform("publish")} disabled={busy || agent.status === "archived"}>Publish version <span>→</span></button></div>
           </div>
         </form>

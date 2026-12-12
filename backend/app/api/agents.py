@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.dependencies import AuthContext, CurrentAuth, DbSession, require_roles
-from app.models import Agent, AgentVersion
+from app.models import Agent, AgentVersion, KnowledgeBase
 from app.schemas_agents import (
     AgentCreate,
     AgentPatch,
@@ -49,8 +49,31 @@ def _configuration(agent: Agent) -> dict:
         "escalation_rules",
         "permitted_tools",
         "max_call_duration",
+        "knowledge_base_ids",
     )
     return {field: getattr(agent, field) for field in fields}
+
+
+def _validate_agent_knowledge_bases(
+    db: DbSession,
+    organization_id: str,
+    knowledge_base_ids: list[str] | None,
+) -> None:
+    if not knowledge_base_ids:
+        return
+    available = set(
+        db.scalars(
+            select(KnowledgeBase.id).where(
+                KnowledgeBase.organization_id == organization_id,
+                KnowledgeBase.id.in_(knowledge_base_ids),
+            )
+        )
+    )
+    if available != set(knowledge_base_ids):
+        raise HTTPException(
+            status_code=422,
+            detail="Every selected knowledge base must belong to this workspace",
+        )
 
 
 @router.get("", response_model=list[AgentRead])
@@ -66,6 +89,7 @@ def list_agents(auth: CurrentAuth, db: DbSession) -> list[Agent]:
 
 @router.post("", response_model=AgentRead, status_code=status.HTTP_201_CREATED)
 def create_agent(payload: AgentCreate, auth: ManagerAuth, db: DbSession) -> Agent:
+    _validate_agent_knowledge_bases(db, auth.organization_id, payload.knowledge_base_ids)
     agent = Agent(organization_id=auth.organization_id, **payload.model_dump())
     db.add(agent)
     db.commit()
@@ -88,7 +112,10 @@ def update_agent(
     agent = _get_agent(db, agent_id, auth.organization_id)
     if agent.status == "archived":
         raise HTTPException(status_code=409, detail="Archived agents cannot be edited")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if "knowledge_base_ids" in changes:
+        _validate_agent_knowledge_bases(db, auth.organization_id, changes["knowledge_base_ids"])
+    for field, value in changes.items():
         if value is not None:
             setattr(agent, field, value)
     agent.status = "draft"
