@@ -21,7 +21,7 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 usage_router = APIRouter(prefix="/usage", tags=["usage"])
 AnalyticsAuth = Annotated[
     AuthContext,
-    Depends(require_roles("organization_admin", "support_manager")),
+    Depends(require_roles("organization_admin", "support_manager", "support_executive")),
 ]
 AdminAuth = Annotated[AuthContext, Depends(require_roles("organization_admin"))]
 

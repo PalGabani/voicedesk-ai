@@ -6,6 +6,7 @@ import { apiRequest, type WorkspaceSummary } from "@/lib/api";
 
 const links = [
   ["Overview", "/", "◫"],
+  ["Overview", "/", "◫"],
   ["AI Agents", "/agents", "✳"],
   ["Knowledge", "/knowledge", "▤"],
   ["Conversations", "/conversations", "◷"],
