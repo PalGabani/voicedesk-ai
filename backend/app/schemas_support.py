@@ -1,17 +1,68 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class CustomerRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    external_id: str | None
     name: str
     email: EmailStr
     phone: str
     tags: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+
+class CustomerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    email: EmailStr
+    phone: str = Field(default="", max_length=40)
+    tags: list[str] = Field(default_factory=list, max_length=30)
+    external_id: str | None = Field(default=None, max_length=120)
+
+
+class CustomerPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=40)
+    tags: list[str] | None = Field(default=None, max_length=30)
+    external_id: str | None = Field(default=None, max_length=120)
+
+
+class AppointmentCreate(BaseModel):
+    customer_id: str
+    starts_at: datetime
+    duration_minutes: int = Field(default=30, ge=15, le=240)
+    notes: str = Field(default="", max_length=2000)
+
+    @field_validator("starts_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Appointment time must include a timezone")
+        if value.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+            raise ValueError("Appointment time must be in the future")
+        return value
+
+
+class AppointmentStatusUpdate(BaseModel):
+    status: Literal["booked", "cancelled", "completed"]
+
+
+class AppointmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    customer_id: str
+    conversation_id: str | None
+    starts_at: datetime
+    duration_minutes: int
+    status: str
+    notes: str
     created_at: datetime
 
 

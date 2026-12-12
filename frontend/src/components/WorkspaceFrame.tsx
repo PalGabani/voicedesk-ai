@@ -9,6 +9,7 @@ const links = [
   ["Knowledge", "/knowledge", "▤"],
   ["Conversations", "/conversations", "◷"],
   ["Customers", "/customers", "♙"],
+  ["Appointments", "/appointments", "◷"],
   ["Tickets", "/tickets", "▧"],
   ["Analytics", "/analytics", "◈"],
   ["Evaluations", "/evaluations", "⌁"],

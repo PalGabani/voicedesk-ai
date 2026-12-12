@@ -1,10 +1,14 @@
+from datetime import datetime, timedelta, timezone
+import secrets
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.dependencies import AuthContext, CurrentAuth, DbSession, require_roles
 from app.models import (
+    Appointment,
     Conversation,
     ConversationMessage,
     Customer,
@@ -13,9 +17,14 @@ from app.models import (
     ToolExecution,
 )
 from app.schemas_support import (
+    AppointmentCreate,
+    AppointmentRead,
+    AppointmentStatusUpdate,
     ConversationDetail,
     ConversationMessageRead,
     ConversationRead,
+    CustomerCreate,
+    CustomerPatch,
     CustomerRead,
     TicketCommentCreate,
     TicketCommentRead,
@@ -70,6 +79,185 @@ def get_customer(customer_id: str, auth: SupportAuth, db: DbSession) -> Customer
     if customer is None:
         raise HTTPException(status_code=404, detail="Customer not found")
     return customer
+
+
+@router.post(
+    "/customers",
+    response_model=CustomerRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_customer(payload: CustomerCreate, auth: SupportAuth, db: DbSession) -> Customer:
+    email = str(payload.email).lower()
+    existing = db.scalar(
+        select(Customer.id).where(
+            Customer.organization_id == auth.organization_id,
+            Customer.email == email,
+        )
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="A customer with this email already exists")
+    customer = Customer(
+        organization_id=auth.organization_id,
+        name=payload.name.strip(),
+        email=email,
+        phone=payload.phone.strip(),
+        tags=[tag.strip() for tag in payload.tags if tag.strip()],
+        external_id=payload.external_id,
+    )
+    db.add(customer)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A customer with this email already exists") from exc
+    db.refresh(customer)
+    return customer
+
+
+@router.patch("/customers/{customer_id}", response_model=CustomerRead)
+def patch_customer(
+    customer_id: str,
+    payload: CustomerPatch,
+    auth: SupportAuth,
+    db: DbSession,
+) -> Customer:
+    customer = db.scalar(
+        select(Customer).where(
+            Customer.id == customer_id,
+            Customer.organization_id == auth.organization_id,
+        )
+    )
+    if customer is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=422, detail="Provide at least one customer field to update")
+    if "email" in changes and changes["email"] is not None:
+        normalized_email = str(changes["email"]).lower()
+        duplicate = db.scalar(
+            select(Customer.id).where(
+                Customer.organization_id == auth.organization_id,
+                Customer.email == normalized_email,
+                Customer.id != customer.id,
+            )
+        )
+        if duplicate:
+            raise HTTPException(status_code=409, detail="A customer with this email already exists")
+        changes["email"] = normalized_email
+    if "name" in changes and changes["name"] is not None:
+        changes["name"] = changes["name"].strip()
+    if "phone" in changes and changes["phone"] is not None:
+        changes["phone"] = changes["phone"].strip()
+    if "tags" in changes and changes["tags"] is not None:
+        changes["tags"] = [tag.strip() for tag in changes["tags"] if tag.strip()]
+    for field, value in changes.items():
+        setattr(customer, field, value)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Customer update conflicts with an existing record") from exc
+    db.refresh(customer)
+    return customer
+
+
+@router.get("/appointments", response_model=list[AppointmentRead])
+def list_appointments(
+    auth: SupportAuth,
+    db: DbSession,
+    customer_id: str | None = None,
+    status_filter: Literal["booked", "cancelled", "completed"] | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Appointment]:
+    statement = select(Appointment).where(
+        Appointment.organization_id == auth.organization_id
+    )
+    if customer_id:
+        statement = statement.where(Appointment.customer_id == customer_id)
+    if status_filter:
+        statement = statement.where(Appointment.status == status_filter)
+    return list(
+        db.scalars(
+            statement.order_by(Appointment.starts_at.desc())
+            .offset(max(offset, 0))
+            .limit(min(max(limit, 1), 100))
+        )
+    )
+
+
+@router.post(
+    "/appointments",
+    response_model=AppointmentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_appointment(
+    payload: AppointmentCreate,
+    auth: SupportAuth,
+    db: DbSession,
+) -> Appointment:
+    customer = db.scalar(
+        select(Customer).where(
+            Customer.id == payload.customer_id,
+            Customer.organization_id == auth.organization_id,
+        )
+    )
+    if customer is None:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    starts_at = payload.starts_at.astimezone(timezone.utc)
+    ends_at = starts_at + timedelta(minutes=payload.duration_minutes)
+    possibly_overlapping = list(
+        db.scalars(
+            select(Appointment).where(
+                Appointment.organization_id == auth.organization_id,
+                Appointment.status == "booked",
+                Appointment.starts_at < ends_at,
+                Appointment.starts_at >= starts_at - timedelta(minutes=240),
+            )
+        )
+    )
+    for appointment in possibly_overlapping:
+        existing_start = appointment.starts_at
+        if existing_start.tzinfo is None:
+            existing_start = existing_start.replace(tzinfo=timezone.utc)
+        existing_end = existing_start + timedelta(minutes=appointment.duration_minutes)
+        if existing_start < ends_at and existing_end > starts_at:
+            raise HTTPException(status_code=409, detail="Appointment time overlaps an existing booking")
+    appointment = Appointment(
+        organization_id=auth.organization_id,
+        customer_id=customer.id,
+        idempotency_key=secrets.token_urlsafe(24),
+        starts_at=starts_at,
+        duration_minutes=payload.duration_minutes,
+        notes=payload.notes.strip(),
+    )
+    db.add(appointment)
+    db.commit()
+    db.refresh(appointment)
+    return appointment
+
+
+@router.patch("/appointments/{appointment_id}", response_model=AppointmentRead)
+def update_appointment(
+    appointment_id: str,
+    payload: AppointmentStatusUpdate,
+    auth: SupportAuth,
+    db: DbSession,
+) -> Appointment:
+    appointment = db.scalar(
+        select(Appointment).where(
+            Appointment.id == appointment_id,
+            Appointment.organization_id == auth.organization_id,
+        )
+    )
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    if appointment.status != "booked" and appointment.status != payload.status:
+        raise HTTPException(status_code=409, detail="A completed or cancelled appointment cannot be reopened")
+    appointment.status = payload.status
+    db.commit()
+    db.refresh(appointment)
+    return appointment
 
 
 @router.get("/tickets", response_model=list[TicketRead])
@@ -248,3 +436,5 @@ def get_conversation(
         messages=[ConversationMessageRead.model_validate(item) for item in messages],
         tool_executions=[ToolExecutionRead.model_validate(item) for item in tool_executions],
     )
+    CustomerCreate,
+    CustomerPatch,

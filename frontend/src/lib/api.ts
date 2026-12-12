@@ -73,10 +73,23 @@ export type KnowledgeDocument = {
 
 export type Customer = {
   id: string;
+  external_id: string | null;
   name: string;
   email: string;
   phone: string;
   tags: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type Appointment = {
+  id: string;
+  customer_id: string;
+  conversation_id: string | null;
+  starts_at: string;
+  duration_minutes: number;
+  status: "booked" | "cancelled" | "completed";
+  notes: string;
   created_at: string;
 };
 

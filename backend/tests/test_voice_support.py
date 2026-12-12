@@ -488,3 +488,150 @@ def test_ended_conversation_can_be_summarized_and_saved(monkeypatch) -> None:
         assert conversation.sentiment == "negative"
         assert conversation.escalation_required is True
         assert conversation.action_items == ["Check the shipment status"]
+
+
+def test_sensitive_topic_rule_creates_callback_ticket_without_model_call(monkeypatch) -> None:
+    with TestClient(app) as client:
+        token = _register(client, "sensitive@example.com", "Sensitive Workspace")
+        agent = client.post(
+            "/api/v1/agents",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "name": "Sensitive support",
+                "permitted_tools": ["transfer_to_human"],
+                "escalation_rules": {
+                    "sensitive_keywords": ["legal advice"],
+                    "max_tool_failures": 2,
+                },
+            },
+        )
+        assert agent.status_code == 201
+        agent_id = agent.json()["id"]
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.post(f"/api/v1/agents/{agent_id}/publish", headers=headers).status_code == 200
+        monkeypatch.setattr(
+            "app.api.voice.create_live_session",
+            lambda _configuration, _sdp: ("sensitive-provider-session", "answer-sdp"),
+        )
+        session = client.post(
+            "/api/v1/voice/sessions",
+            json={"agent_id": agent_id, "consent_given": True},
+        ).json()
+        capability = {"X-Voice-Session-Token": session["session_token"]}
+        connected = client.post(
+            f"/api/v1/voice/sessions/{session['conversation_id']}/connect",
+            headers=capability,
+            json={"sdp": "v=0\r\n" * 30},
+        )
+        assert connected.status_code == 200
+
+        class UnexpectedOpenAI:
+            def __init__(self, **_kwargs) -> None:
+                raise AssertionError("Sensitive-topic rules should escalate before model invocation")
+
+        monkeypatch.setattr("app.services.orchestration.OpenAI", UnexpectedOpenAI)
+        delegation = client.post(
+            f"/api/v1/voice/sessions/{session['conversation_id']}/delegations",
+            headers=capability,
+            json={
+                "delegation_id": "sensitive-delegation",
+                "latest_utterance": "I need legal advice about this issue.",
+            },
+        )
+        tickets = client.get("/api/v1/tickets", headers=headers)
+
+    assert delegation.status_code == 200
+    assert "human support follow-up" in delegation.json()["content"]
+    assert tickets.status_code == 200
+    assert len(tickets.json()) == 1
+    assert tickets.json()[0]["source"] == "escalation"
+
+
+def test_customer_crm_and_appointment_workflows_are_tenant_scoped_and_conflict_safe() -> None:
+    starts_at = (datetime.now(timezone.utc) + timedelta(days=2)).replace(
+        hour=15,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+    with TestClient(app) as client:
+        token = _register(client, "crm@example.com", "CRM Workspace")
+        headers = {"Authorization": f"Bearer {token}"}
+        customer = client.post(
+            "/api/v1/customers",
+            headers=headers,
+            json={
+                "name": "Taylor Customer",
+                "email": "taylor@example.com",
+                "phone": "+1-555-0119",
+                "tags": ["priority", " retail "],
+                "external_id": "CRM-019",
+            },
+        )
+        customer_id = customer.json()["id"]
+        duplicate = client.post(
+            "/api/v1/customers",
+            headers=headers,
+            json={"name": "Duplicate", "email": "TAYLOR@example.com"},
+        )
+        updated = client.patch(
+            f"/api/v1/customers/{customer_id}",
+            headers=headers,
+            json={"tags": ["vip", "returning"]},
+        )
+        appointment_payload = {
+            "customer_id": customer_id,
+            "starts_at": starts_at.isoformat(),
+            "duration_minutes": 60,
+            "notes": "Review replacement options",
+        }
+        appointment = client.post(
+            "/api/v1/appointments",
+            headers=headers,
+            json=appointment_payload,
+        )
+        overlap = client.post(
+            "/api/v1/appointments",
+            headers=headers,
+            json={
+                **appointment_payload,
+                "starts_at": (starts_at + timedelta(minutes=30)).isoformat(),
+            },
+        )
+        naive_datetime = client.post(
+            "/api/v1/appointments",
+            headers=headers,
+            json={**appointment_payload, "starts_at": starts_at.replace(tzinfo=None).isoformat()},
+        )
+        past_datetime = client.post(
+            "/api/v1/appointments",
+            headers=headers,
+            json={
+                **appointment_payload,
+                "starts_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+            },
+        )
+        cancelled = client.patch(
+            f"/api/v1/appointments/{appointment.json()['id']}",
+            headers=headers,
+            json={"status": "cancelled"},
+        )
+
+        other_token = _register(client, "crm-other@example.com", "Other CRM")
+        other_headers = {"Authorization": f"Bearer {other_token}"}
+        hidden = client.get(f"/api/v1/customers/{customer_id}", headers=other_headers)
+
+    assert customer.status_code == 201
+    assert customer.json()["tags"] == ["priority", "retail"]
+    assert customer.json()["external_id"] == "CRM-019"
+    assert duplicate.status_code == 409
+    assert updated.status_code == 200
+    assert updated.json()["tags"] == ["vip", "returning"]
+    assert appointment.status_code == 201
+    assert appointment.json()["duration_minutes"] == 60
+    assert overlap.status_code == 409
+    assert naive_datetime.status_code == 422
+    assert past_datetime.status_code == 422
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    assert hidden.status_code == 404
