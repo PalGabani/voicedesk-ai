@@ -91,3 +91,17 @@ class OrganizationMemberRead(BaseModel):
 
 class MemberRoleUpdate(BaseModel):
     role: Literal["organization_admin", "support_manager", "support_executive"]
+
+
+class AuditLogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    organization_id: str
+    user_id: str | None
+    action: str
+    resource_type: str | None
+    resource_id: str | None
+    details: dict
+    ip_address: str | None
+    created_at: datetime

@@ -31,6 +31,7 @@ from app.schemas import (
 )
 from app.security import create_access_token, hash_password, slugify, verify_password
 from app.services.subscriptions import create_default_subscription
+from app.api.audit import log_audit_event
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -107,6 +108,15 @@ def register(payload: RegisterRequest, db: DbSession) -> TokenResponse:
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Account could not be created") from exc
+    log_audit_event(
+        db,
+        organization_id=organization.id,
+        user_id=user.id,
+        action="organization.registered",
+        resource_type="organization",
+        resource_id=organization.id,
+        details={"name": organization.name, "slug": organization.slug},
+    )
     db.refresh(user)
     db.refresh(organization)
     return _token_response(user, organization, "organization_admin")
@@ -132,6 +142,15 @@ def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
     organization = db.get(Organization, membership.organization_id)
     if organization is None:
         raise HTTPException(status_code=403, detail="Organization is unavailable")
+    log_audit_event(
+        db,
+        organization_id=organization.id,
+        user_id=user.id,
+        action="user.login",
+        resource_type="user",
+        resource_id=user.id,
+        details={"organization": organization.name},
+    )
     return _token_response(user, organization, membership.role)
 
 

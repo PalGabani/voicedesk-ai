@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.dependencies import AuthContext, CurrentAuth, DbSession, require_roles
 from app.models import Organization, OrganizationInvitation, OrganizationMember, User
 from app.security import slugify
+from app.api.audit import log_audit_event
 from app.schemas import (
     InvitationCreate,
     InvitationCreated,
@@ -71,6 +72,15 @@ def update_organization(
     organization.name = payload.name.strip()
     db.commit()
     db.refresh(organization)
+    log_audit_event(
+        db,
+        organization_id=organization.id,
+        user_id=auth.user.id,
+        action="organization.updated",
+        resource_type="organization",
+        resource_id=organization.id,
+        details={"name": organization.name, "slug": organization.slug},
+    )
     return OrganizationRead(
         id=organization.id,
         name=organization.name,

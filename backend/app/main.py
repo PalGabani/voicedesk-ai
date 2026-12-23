@@ -5,6 +5,7 @@ from app.api import (
     agents,
     analytics,
     auth,
+    audit,
     evaluations,
     health,
     intelligence,
@@ -30,6 +31,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Voice-Session-Token"],
 )
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(audit.router, prefix="/api/v1")
 app.include_router(agents.router, prefix="/api/v1")
 app.include_router(analytics.router, prefix="/api/v1")
 app.include_router(analytics.usage_router, prefix="/api/v1")

@@ -35,6 +35,7 @@ from app.schemas_support import (
     ToolExecutionRead,
 )
 from app.services.ticketing import create_ticket, update_ticket
+from app.api.audit import log_audit_event
 
 router = APIRouter(tags=["support"])
 SupportAuth = Annotated[
@@ -285,6 +286,15 @@ def create_manual_ticket(payload: TicketCreate, auth: SupportAuth, db: DbSession
     ticket = create_ticket(db, auth.organization_id, payload, source="manual")
     db.commit()
     db.refresh(ticket)
+    log_audit_event(
+        db,
+        organization_id=auth.organization_id,
+        user_id=auth.user.id,
+        action="ticket.created",
+        resource_type="ticket",
+        resource_id=ticket.id,
+        details={"ticket_number": ticket.ticket_number, "subject": ticket.subject},
+    )
     return ticket
 
 

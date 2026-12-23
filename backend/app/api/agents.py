@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from app.core.config import get_settings
 from app.dependencies import AuthContext, CurrentAuth, DbSession, require_roles
 from app.models import Agent, AgentVersion, KnowledgeBase, Organization, Subscription
+from app.api.audit import log_audit_event
 from app.schemas_agents import (
     AgentCreate,
     AgentPatch,
@@ -178,6 +179,15 @@ def publish_agent(agent_id: str, auth: ManagerAuth, db: DbSession) -> AgentVersi
     agent.status = "published"
     db.commit()
     db.refresh(version)
+    log_audit_event(
+        db,
+        organization_id=agent.organization_id,
+        user_id=auth.user.id,
+        action="agent.published",
+        resource_type="agent",
+        resource_id=agent.id,
+        details={"agent_name": agent.name, "version": version.version},
+    )
     return version
 
 
