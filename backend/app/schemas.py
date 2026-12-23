@@ -31,6 +31,10 @@ class OrganizationRead(BaseModel):
     role: str
 
 
+class OrganizationUpdate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+
+
 class OrganizationSwitchRequest(BaseModel):
     organization_id: str = Field(min_length=1, max_length=36)
 

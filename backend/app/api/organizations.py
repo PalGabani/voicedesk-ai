@@ -10,12 +10,15 @@ from sqlalchemy import func, select
 from app.core.config import get_settings
 from app.dependencies import AuthContext, CurrentAuth, DbSession, require_roles
 from app.models import Organization, OrganizationInvitation, OrganizationMember, User
+from app.security import slugify
 from app.schemas import (
     InvitationCreate,
     InvitationCreated,
     InvitationRead,
     MemberRoleUpdate,
     OrganizationMemberRead,
+    OrganizationRead,
+    OrganizationUpdate,
     WorkspaceRead,
 )
 
@@ -41,6 +44,39 @@ def list_my_workspaces(auth: CurrentAuth, db: DbSession) -> list[WorkspaceRead]:
         )
         for membership, organization in memberships
     ]
+
+
+@router.patch("", response_model=OrganizationRead)
+def update_organization(
+    payload: OrganizationUpdate,
+    auth: AdminAuth,
+    db: DbSession,
+) -> OrganizationRead:
+    organization = db.scalar(
+        select(Organization).where(Organization.id == auth.organization_id)
+    )
+    if organization is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if organization.name != payload.name.strip():
+        base = slugify(payload.name.strip())
+        candidate = base
+        suffix = 2
+        while (
+            db.scalar(select(Organization.id).where(Organization.slug == candidate))
+            is not None
+        ):
+            candidate = f"{base}-{suffix}"
+            suffix += 1
+        organization.slug = candidate
+    organization.name = payload.name.strip()
+    db.commit()
+    db.refresh(organization)
+    return OrganizationRead(
+        id=organization.id,
+        name=organization.name,
+        slug=organization.slug,
+        role=auth.role,
+    )
 
 
 @router.get("/members", response_model=list[OrganizationMemberRead])
