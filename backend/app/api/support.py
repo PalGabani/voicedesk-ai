@@ -436,5 +436,3 @@ def get_conversation(
         messages=[ConversationMessageRead.model_validate(item) for item in messages],
         tool_executions=[ToolExecutionRead.model_validate(item) for item in tool_executions],
     )
-    CustomerCreate,
-    CustomerPatch,
