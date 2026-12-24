@@ -342,6 +342,18 @@ def patch_ticket(
     update_ticket(db, ticket, auth.organization_id, payload)
     db.commit()
     db.refresh(ticket)
+    log_audit_event(
+        db,
+        organization_id=auth.organization_id,
+        user_id=auth.user.id,
+        action="ticket.updated",
+        resource_type="ticket",
+        resource_id=ticket.id,
+        details={
+            "ticket_number": ticket.ticket_number,
+            "changes": payload.model_dump(exclude_unset=True),
+        },
+    )
     return ticket
 
 
@@ -374,6 +386,15 @@ def add_ticket_comment(
     db.add(comment)
     db.commit()
     db.refresh(comment)
+    log_audit_event(
+        db,
+        organization_id=auth.organization_id,
+        user_id=auth.user.id,
+        action="ticket.commented",
+        resource_type="ticket",
+        resource_id=ticket_id,
+        details={"comment_id": comment.id, "is_internal": payload.is_internal},
+    )
     return comment
 
 

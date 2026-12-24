@@ -225,6 +225,15 @@ def pause_agent(agent_id: str, auth: ManagerAuth, db: DbSession) -> Agent:
     agent.status = "paused"
     db.commit()
     db.refresh(agent)
+    log_audit_event(
+        db,
+        organization_id=agent.organization_id,
+        user_id=auth.user.id,
+        action="agent.paused",
+        resource_type="agent",
+        resource_id=agent.id,
+        details={"agent_name": agent.name},
+    )
     return agent
 
 
@@ -234,6 +243,15 @@ def archive_agent(agent_id: str, auth: ManagerAuth, db: DbSession) -> Agent:
     agent.status = "archived"
     db.commit()
     db.refresh(agent)
+    log_audit_event(
+        db,
+        organization_id=agent.organization_id,
+        user_id=auth.user.id,
+        action="agent.archived",
+        resource_type="agent",
+        resource_id=agent.id,
+        details={"agent_name": agent.name},
+    )
     return agent
 
 
