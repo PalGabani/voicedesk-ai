@@ -47,6 +47,21 @@ def list_my_workspaces(auth: CurrentAuth, db: DbSession) -> list[WorkspaceRead]:
     ]
 
 
+@router.get("", response_model=OrganizationRead)
+def get_current_organization(auth: CurrentAuth, db: DbSession) -> OrganizationRead:
+    organization = db.scalar(
+        select(Organization).where(Organization.id == auth.organization_id)
+    )
+    if organization is None:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    return OrganizationRead(
+        id=organization.id,
+        name=organization.name,
+        slug=organization.slug,
+        role=auth.role,
+    )
+
+
 @router.patch("", response_model=OrganizationRead)
 def update_organization(
     payload: OrganizationUpdate,

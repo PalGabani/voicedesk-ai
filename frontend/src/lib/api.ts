@@ -220,6 +220,13 @@ export type WorkspaceSummary = {
   is_current: boolean;
 };
 
+export type OrganizationRead = {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+};
+
 export type OrganizationInvitation = {
   id: string;
   email: string;

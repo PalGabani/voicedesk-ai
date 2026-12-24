@@ -7,6 +7,7 @@ import {
   type InvitationCreated,
   type OrganizationInvitation,
   type OrganizationMember,
+  type OrganizationRead,
   type UsageSummary,
 } from "@/lib/api";
 import { WorkspaceFrame } from "@/components/WorkspaceFrame";
@@ -21,17 +22,23 @@ export default function SettingsPage() {
   const [invitationUrl, setInvitationUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [organization, setOrganization] = useState<OrganizationRead | null>(null);
+  const [orgName, setOrgName] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [memberList, invitationList, usageSummary] = await Promise.all([
-        apiRequest<OrganizationMember[]>("/organizations/members"),
-        apiRequest<OrganizationInvitation[]>("/organizations/invitations"),
-        apiRequest<UsageSummary>("/usage"),
-      ]);
+      const [memberList, invitationList, usageSummary, organization] =
+        await Promise.all([
+          apiRequest<OrganizationMember[]>("/organizations/members"),
+          apiRequest<OrganizationInvitation[]>("/organizations/invitations"),
+          apiRequest<UsageSummary>("/usage"),
+          apiRequest<OrganizationRead>("/organizations"),
+        ]);
       setMembers(memberList);
       setInvitations(invitationList);
       setUsage(usageSummary);
+      setOrganization(organization);
+      setOrgName(organization.name);
       setAlertThreshold(String(usageSummary.alert_threshold_percent));
       setError("");
     } catch (reason) {
@@ -41,19 +48,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      apiRequest<OrganizationMember[]>("/organizations/members"),
-      apiRequest<OrganizationInvitation[]>("/organizations/invitations"),
-      apiRequest<UsageSummary>("/usage"),
-    ])
-      .then(([memberList, invitationList, usageSummary]) => {
-        if (!active) return;
-        setMembers(memberList);
-        setInvitations(invitationList);
-        setUsage(usageSummary);
-        setAlertThreshold(String(usageSummary.alert_threshold_percent));
-      })
-      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load workspace settings."); });
+    load();
     return () => { active = false; };
   }, []);
 
@@ -130,10 +125,57 @@ export default function SettingsPage() {
     }
   }
 
+  async function updateOrganization(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const updated = await apiRequest<OrganizationRead>("/organizations", {
+        method: "PATCH",
+        body: { name: orgName },
+      });
+      setOrganization(updated);
+      setOrgName(updated.name);
+      setError("");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update workspace name.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <WorkspaceFrame title="Settings">
       <div className="page-heading-row"><div><div className="eyebrow">WORKSPACE ACCESS</div><h1>Settings</h1><p>Manage workspace roles and share expiring member invitations.</p></div></div>
       {error && <div className="page-alert" role="alert">{error}</div>}
+      {organization && (
+        <section className="panel settings-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Workspace name</h2>
+              <p>Change the display name of this workspace.</p>
+            </div>
+          </div>
+          <form className="invite-form" onSubmit={updateOrganization}>
+            <label>
+              Workspace name
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={160}
+                value={orgName}
+                onChange={(event) => setOrgName(event.target.value)}
+                placeholder="Workspace name"
+              />
+            </label>
+            <button className="button button-primary" disabled={busy}>
+              {busy ? "Updating…" : "Update name"}
+              <span> → </span>
+            </button>
+          </form>
+        </section>
+      )}
       {invitationUrl && <section className="invitation-created"><div><strong>Invitation link created</strong><span>Share this one-time link with the invited member. It expires in seven days.</span><code>{invitationUrl}</code></div><button className="button button-secondary" onClick={() => void copyInvitation()}>Copy link</button></section>}
       <section className="panel settings-panel"><div className="panel-heading"><div><h2>Invite a teammate</h2><p>Invitation links are created here; send them through your approved channel.</p></div></div>
         <form className="invite-form" onSubmit={inviteMember}><label>Email address<input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="teammate@company.com" /></label><label>Workspace role<select value={role} onChange={(event) => setRole(event.target.value)}><option value="support_executive">Support executive</option><option value="support_manager">Support manager</option></select></label><button className="button button-primary" disabled={busy}>Create invitation <span>→</span></button></form>
