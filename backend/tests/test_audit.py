@@ -151,3 +151,95 @@ def test_audit_logs_are_tenant_scoped() -> None:
         first_org_id = first_logs.json()[0]["organization_id"]
         second_org_id = second_logs.json()[0]["organization_id"]
         assert first_org_id != second_org_id
+
+
+def test_audit_logs_record_ticket_update() -> None:
+    with TestClient(app) as client:
+        token = _register(client, "ticket-audit@example.com", "Ticket Audit Workspace")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        created = client.post(
+            "/api/v1/tickets",
+            headers=headers,
+            json={
+                "subject": "Test ticket",
+                "description": "A test ticket for audit logging.",
+                "category": "general",
+                "priority": "normal",
+            },
+        )
+        assert created.status_code == 201
+        ticket_id = created.json()["id"]
+
+        updated = client.patch(
+            f"/api/v1/tickets/{ticket_id}",
+            headers=headers,
+            json={"status": "in_progress"},
+        )
+        assert updated.status_code == 200
+
+        logs = client.get("/api/v1/audit-logs", headers=headers)
+        assert logs.status_code == 200
+        actions = [entry["action"] for entry in logs.json()]
+        assert "ticket.created" in actions
+        assert "ticket.updated" in actions
+
+
+def test_audit_logs_record_ticket_comment() -> None:
+    with TestClient(app) as client:
+        token = _register(client, "comment-audit@example.com", "Comment Audit Workspace")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        created = client.post(
+            "/api/v1/tickets",
+            headers=headers,
+            json={
+                "subject": "Test ticket",
+                "description": "A test ticket.",
+                "category": "general",
+                "priority": "normal",
+            },
+        )
+        assert created.status_code == 201
+        ticket_id = created.json()["id"]
+
+        commented = client.post(
+            f"/api/v1/tickets/{ticket_id}/comments",
+            headers=headers,
+            json={"body": "Looking into this.", "is_internal": True},
+        )
+        assert commented.status_code == 201
+
+        logs = client.get("/api/v1/audit-logs", headers=headers)
+        assert logs.status_code == 200
+        actions = [entry["action"] for entry in logs.json()]
+        assert "ticket.commented" in actions
+
+
+def test_audit_logs_record_agent_pause_and_archive() -> None:
+    with TestClient(app) as client:
+        token = _register(client, "agent-audit@example.com", "Agent Audit Workspace")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        created = client.post(
+            "/api/v1/agents",
+            headers=headers,
+            json={"name": "Audit Agent"},
+        )
+        assert created.status_code == 201
+        agent_id = created.json()["id"]
+
+        assert client.post(f"/api/v1/agents/{agent_id}/publish", headers=headers).status_code == 200
+
+        paused = client.post(f"/api/v1/agents/{agent_id}/pause", headers=headers)
+        assert paused.status_code == 200
+
+        archived = client.post(f"/api/v1/agents/{agent_id}/archive", headers=headers)
+        assert archived.status_code == 200
+
+        logs = client.get("/api/v1/audit-logs", headers=headers)
+        assert logs.status_code == 200
+        actions = [entry["action"] for entry in logs.json()]
+        assert "agent.published" in actions
+        assert "agent.paused" in actions
+        assert "agent.archived" in actions
